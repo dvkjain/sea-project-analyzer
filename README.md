@@ -71,3 +71,9 @@ Built with data security in mind, the system uses a hybrid cleanup mechanism in 
    ```bash
     uvicorn main:app --reload
    ```
+---
+
+## Link for Online Access
+Access the site in a hosted platform with the following link:
+
+https://sea-analyzer.onrender.com
