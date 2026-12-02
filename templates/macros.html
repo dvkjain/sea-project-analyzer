@@ -1,0 +1,49 @@
+{# Small pieces used on more than one page. Import with: {% import "macros.html" as ui %} #}
+
+{% macro metric(label, value, danger=false, extra_class="") -%}
+<div class="metric-item{% if extra_class %} {{ extra_class }}{% endif %}">
+    <span class="metric-label">{{ label }}</span>
+    <span class="metric-value{% if danger %} metric-value-danger{% endif %}">{{ value }}</span>
+</div>
+{%- endmacro %}
+
+
+{# Clicking a row opens the scatter modal; app.js finds the pair by its index in page-data. #}
+{% macro correlation_table(correlations) -%}
+<div class="table-container">
+    <table class="correlation-table">
+        <tbody>
+            {% for item in correlations %}
+                <tr data-action="open-scatter" data-corr-index="{{ loop.index0 }}">
+                    <td class="corr-cols-cell">
+                        <span class="corr-chip">{{ item.col1 }}</span>
+                        <span class="corr-icon">&harr;</span>
+                        <span class="corr-chip">{{ item.col2 }}</span>
+                    </td>
+                    <td class="corr-value-cell">
+                        <span class="corr-badge">{{ item.value }}</span>
+                    </td>
+                </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+{%- endmacro %}
+
+
+{% macro scatter_modal() -%}
+<div id="scatterModal" class="modal-overlay">
+    <div class="modal-content">
+        <div class="modal-header">
+            <h3 id="modalTitle" class="modal-title">Scatter Plot</h3>
+            <button type="button" class="close-btn" data-action="close-modal" aria-label="Close">&times;</button>
+        </div>
+        <div id="scatterPlotDiv" class="scatter-plot"></div>
+    </div>
+</div>
+{%- endmacro %}
+
+
+{% macro plotly_script() -%}
+<script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+{%- endmacro %}

@@ -4,8 +4,16 @@ import sqlite3
 import json
 from typing import Optional
 
-DB_NAME = "reports.db"
-DATA_STORE_DIR = "data_store"
+# Stored next to this file; set SEA_DATA_DIR to use another folder (the tests use a temp one)
+DATA_DIR = os.environ.get("SEA_DATA_DIR", os.path.dirname(os.path.abspath(__file__)))
+DB_NAME = os.path.join(DATA_DIR, "reports.db")
+DATA_STORE_DIR = os.path.join(DATA_DIR, "data_store")
+os.makedirs(DATA_STORE_DIR, exist_ok=True)
+
+
+def dataset_path(report_id: str) -> str:
+    """Where the uploaded data of a report is kept, for recalculating it after a type change."""
+    return os.path.join(DATA_STORE_DIR, f"{report_id}.parquet")
 
 
 def init_db():

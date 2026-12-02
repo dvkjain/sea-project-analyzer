@@ -1,14 +1,9 @@
+"""Chart payloads for Plotly, and the correlation matrix."""
 import pandas as pd
 import numpy as np
 from typing import Tuple, List, Dict, Any
 
-def normalize_boolean_series(series: pd.Series) -> pd.Series:
-    """Maps common boolean string values to 1/0, returning pd.NA for unknown values."""
-    normalized = series.astype(str).str.strip().str.lower()
-    true_values = {"true", "yes", "y", "1"}
-    false_values = {"false", "no", "n", "0"}
-    
-    return normalized.map(lambda v: 1 if v in true_values else (0 if v in false_values else pd.NA))
+from analyzer.helpers import normalize_boolean_series
 
 
 def to_numeric_series(series: pd.Series) -> pd.Series:

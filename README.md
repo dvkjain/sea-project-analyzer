@@ -73,6 +73,17 @@ Built with data security in mind, the system uses a hybrid cleanup mechanism in 
    ```
 ---
 
+## Running Tests
+
+```bash
+pip install -r requirements-dev.txt
+pytest
+```
+
+The tests in `tests/test_app.py` upload a sample dataset and go through every page, a type change and the PDF export. They store their reports in a temporary folder, not in the project.
+
+---
+
 ## Link for Online Access
 Access the site in a hosted platform with the following link:
 
