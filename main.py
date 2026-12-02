@@ -7,14 +7,8 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from fastapi.responses import StreamingResponse, RedirectResponse
 
-from analyzer.analysis import (
-    analyze_column,
-    build_column_detail,
-    build_report,
-    conversion_error,
-    pair_plot_payload,
-    summarize_report,
-)
+from analyzer.analysis import analyze_column, build_column_detail, build_report, conversion_error, summarize_report
+from analyzer.charts import pair_plot_payload
 from analyzer.pdf_generator import create_pdf_report
 from report_store import dataset_path, get_report, save_report
 

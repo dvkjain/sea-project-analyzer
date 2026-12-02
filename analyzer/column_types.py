@@ -1,10 +1,10 @@
-"""Column type detection, and the one definition of what counts as a boolean value."""
+"""Column type detection, the boolean vocabulary, and converting columns for the statistics."""
 import numpy as np
 import pandas as pd
 
+
 TRUE_WORDS = {"true", "yes", "y", "t", "1"}
 FALSE_WORDS = {"false", "no", "n", "f", "0"}
-
 ID_KEYWORDS = ("id", "code", "uuid", "key", "nif", "cpf")
 
 
@@ -61,3 +61,20 @@ def classify_column(series: pd.Series, column_name: str):
     if avg_length > 50 or unique_ratio > 0.5:
         return "Text", is_suggested_id
     return "Categorical", is_suggested_id
+
+
+CORRELATED_TYPES = ("Numeric", "Boolean")
+
+
+def numeric_values(series: pd.Series, column_type: str) -> pd.Series:
+    """The column as numbers, for correlations and pair plots (booleans become 1/0)."""
+    if column_type == "Boolean":
+        series = normalize_boolean_series(series)
+    return pd.to_numeric(series, errors="coerce")
+
+
+def category_values(series: pd.Series, column_type: str) -> pd.Series:
+    """The column as category labels (booleans normalised, so "Yes" and "yes" are one category)."""
+    if column_type == "Boolean":
+        return normalize_boolean_series(series).map({1: "True", 0: "False"})
+    return series.astype(str).str.strip().where(series.notna())

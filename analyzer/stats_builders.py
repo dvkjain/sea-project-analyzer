@@ -1,7 +1,7 @@
 """Per-type statistics for a column."""
 import math
 import pandas as pd
-from analyzer.helpers import to_bool
+from analyzer.column_types import to_bool
 
 
 def safe_number(value, digits=2):

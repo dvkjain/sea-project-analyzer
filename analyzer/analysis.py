@@ -1,20 +1,12 @@
+"""Builds the report: per-column stats, then everything report-wide."""
 from uuid import uuid4
 from collections import Counter
+
 import pandas as pd
 
-from analyzer.analysis_utils import (
-    build_boxplot_payload,
-    build_crosstab_plot,
-    build_group_boxes,
-    build_pair_plot,
-    build_plot_payload,
-    correlation_matrix,
-    correlation_ratio,
-    cramers_v,
-    matrix_payload,
-    strong_pairs,
-)
-from analyzer.helpers import classify_column, normalize_boolean_series, to_bool
+from analyzer.charts import build_boxplot_payload, build_plot_payload
+from analyzer.column_types import classify_column, to_bool
+from analyzer.correlations import update_report_associations, update_report_correlations
 from analyzer.stats_builders import (
     build_numeric_stats,
     build_date_stats,
@@ -91,86 +83,6 @@ def conversion_error(series: pd.Series, column_name: str, new_type: str):
             return f"Cannot change '{column_name}' to Boolean. The values must be recognized boolean terms (e.g., True/False, 1/0, Yes/No)."
 
     return None
-
-
-CORRELATED_TYPES = ("Numeric", "Boolean")
-
-
-def numeric_values(series: pd.Series, column_type: str) -> pd.Series:
-    """The column as numbers, for correlations and pair plots (booleans become 1/0)."""
-    if column_type == "Boolean":
-        series = normalize_boolean_series(series)
-    return pd.to_numeric(series, errors="coerce")
-
-
-def update_report_correlations(report: dict, df: pd.DataFrame):
-    """Pearson and Spearman matrices and strong pairs for the numeric and boolean columns."""
-    columns = report["columns"]
-    comb_cols = [col for t in CORRELATED_TYPES for col, stats in columns.items() if stats["type"] == t]
-    num_df = pd.DataFrame({col: numeric_values(df[col], columns[col]["type"]) for col in comb_cols})
-
-    pearson = correlation_matrix(num_df, "pearson")
-    spearman = correlation_matrix(num_df, "spearman")
-
-    report["correlations"] = strong_pairs(pearson, spearman, report.get("correlation_threshold", 0.7))
-    report["correlation_matrix"] = matrix_payload(pearson)
-    report["spearman_matrix"] = matrix_payload(spearman)
-
-
-# A different scale from the 0.7 used for correlations: η = 0.5 means the categories explain 25%
-ASSOCIATION_THRESHOLD = 0.5
-MAX_ASSOCIATION_CATEGORIES = 50
-
-
-def category_values(series: pd.Series, column_type: str) -> pd.Series:
-    """The column as category labels (booleans normalised, so "Yes" and "yes" are one category)."""
-    if column_type == "Boolean":
-        return normalize_boolean_series(series).map({1: "True", 0: "False"})
-    return series.astype(str).str.strip().where(series.notna())
-
-
-def pair_plot_payload(columns: dict, df: pd.DataFrame, x: str, y: str):
-    """The chart for two columns, chosen by their types; None if the pair has no chart."""
-    x_type, y_type = columns[x]["type"], columns[y]["type"]
-
-    if x_type in CORRELATED_TYPES and y_type in CORRELATED_TYPES:
-        return build_pair_plot(numeric_values(df[x], x_type), numeric_values(df[y], y_type))
-
-    if x_type != "Categorical" or columns[x]["unique_values"] > MAX_ASSOCIATION_CATEGORIES:
-        return None
-    if y_type == "Boolean" or (y_type == "Categorical" and columns[y]["unique_values"] <= MAX_ASSOCIATION_CATEGORIES):
-        return build_crosstab_plot(category_values(df[x], x_type), category_values(df[y], y_type))
-    if y_type == "Numeric":
-        return build_group_boxes(category_values(df[x], x_type), pd.to_numeric(df[y], errors="coerce"))
-    return None
-
-
-def update_report_associations(report: dict, df: pd.DataFrame):
-    """
-    Strong associations involving categorical columns: Cramér's V with categorical and boolean
-    columns, η with numeric ones. Numeric/boolean pairs are left to the correlation heatmaps.
-    """
-    columns = report["columns"]
-    categorical = [c for c, s in columns.items()
-                   if s["type"] == "Categorical" and 2 <= s["unique_values"] <= MAX_ASSOCIATION_CATEGORIES]
-    boolean = [c for c, s in columns.items() if s["type"] == "Boolean"]
-    numeric = [c for c, s in columns.items() if s["type"] == "Numeric"]
-    labels = {c: category_values(df[c], columns[c]["type"]) for c in categorical + boolean}
-
-    pairs = []
-
-    def keep(col1, col2, measure, value):
-        if value is not None and value >= ASSOCIATION_THRESHOLD:
-            pairs.append({"col1": col1, "col2": col2, "measure": measure, "value": round(value, 2)})
-
-    for i, a in enumerate(categorical):
-        for b in categorical[i + 1:] + boolean:
-            keep(a, b, "cramers_v", cramers_v(labels[a], labels[b]))
-        for b in numeric:
-            keep(a, b, "eta", correlation_ratio(labels[a], pd.to_numeric(df[b], errors="coerce")))
-
-    report["associations"] = sorted(pairs, key=lambda pair: pair["value"], reverse=True)
-    report["association_threshold"] = ASSOCIATION_THRESHOLD
 
 
 def summarize_report(report: dict, df: pd.DataFrame):

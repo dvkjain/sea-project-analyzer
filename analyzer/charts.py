@@ -1,53 +1,16 @@
-"""Chart payloads for Plotly, and the correlation matrix."""
-import pandas as pd
-import numpy as np
-from typing import List, Dict, Any
+"""Chart payloads for Plotly, built on the server from all rows."""
+from typing import Any, Dict
 
-from analyzer.helpers import normalize_boolean_series
+import numpy as np
+import pandas as pd
+
+from analyzer.column_types import CORRELATED_TYPES, category_values, normalize_boolean_series, numeric_values
+from analyzer.correlations import MAX_ASSOCIATION_CATEGORIES
 
 
 def to_numeric_series(series: pd.Series) -> pd.Series:
     """Converts a pandas Series to numeric (float), coercing errors to NaN."""
     return pd.to_numeric(series, errors="coerce").astype(float)
-
-
-SCATTER_MAX_POINTS = 5000
-DENSITY_BINS = 50
-SPARSE_CELL_MAX = 2
-MAX_SPARSE_POINTS = 2000
-
-
-def build_pair_plot(x: pd.Series, y: pd.Series) -> Dict[str, Any]:
-    """Chart payload for two numeric columns, using all of their rows."""
-    pair = pd.DataFrame({"x": x.values, "y": y.values}).dropna()
-    total = len(pair)
-
-    if total <= SCATTER_MAX_POINTS:
-        return {"kind": "points", "total": total, "x": pair["x"].tolist(), "y": pair["y"].tolist()}
-
-    counts, x_edges, y_edges = np.histogram2d(pair["x"], pair["y"], bins=DENSITY_BINS)
-
-    x_cell = np.clip(np.digitize(pair["x"], x_edges) - 1, 0, DENSITY_BINS - 1)
-    y_cell = np.clip(np.digitize(pair["y"], y_edges) - 1, 0, DENSITY_BINS - 1)
-    sparse = pair[counts[x_cell, y_cell] <= SPARSE_CELL_MAX]
-    sparse_total = len(sparse)
-    if sparse_total > MAX_SPARSE_POINTS:
-        sparse = sparse.sample(n=MAX_SPARSE_POINTS, random_state=42)
-
-    def centers(edges):
-        return [float(v) for v in 0.5 * (edges[:-1] + edges[1:])]
-
-    return {
-        "kind": "density",
-        "total": total,
-        "x": centers(x_edges),
-        "y": centers(y_edges),
-        # Plotly wants rows = y; None leaves empty cells blank
-        "z": [[int(c) if c else None for c in row] for row in counts.T],
-        "sparse_x": sparse["x"].tolist(),
-        "sparse_y": sparse["y"].tolist(),
-        "sparse_total": sparse_total,
-    }
 
 
 def build_plot_payload(series: pd.Series, inferred_type: str) -> Dict[str, Any]:
@@ -150,58 +113,43 @@ def build_boxplot_payload(series: pd.Series, max_outliers: int = MAX_OUTLIER_POI
         return {"type": "none"}
 
 
-def correlation_matrix(df: pd.DataFrame, method: str = "pearson") -> pd.DataFrame:
-    if df.shape[1] <= 1:
-        return pd.DataFrame()
-    return df.corr(method=method)
+SCATTER_MAX_POINTS = 5000
+DENSITY_BINS = 50
+SPARSE_CELL_MAX = 2
+MAX_SPARSE_POINTS = 2000
 
 
-def matrix_payload(corr: pd.DataFrame) -> Dict[str, Any]:
-    """The matrix for the heatmaps: rounded, with undefined cells (e.g. a constant column) as 0."""
-    return {"columns": corr.columns.tolist(), "matrix": corr.round(2).fillna(0.0).values.tolist()}
+def build_pair_plot(x: pd.Series, y: pd.Series) -> Dict[str, Any]:
+    """Chart payload for two numeric columns, using all of their rows."""
+    pair = pd.DataFrame({"x": x.values, "y": y.values}).dropna()
+    total = len(pair)
 
+    if total <= SCATTER_MAX_POINTS:
+        return {"kind": "points", "total": total, "x": pair["x"].tolist(), "y": pair["y"].tolist()}
 
-def strong_pairs(pearson: pd.DataFrame, spearman: pd.DataFrame, threshold: float = 0.7) -> List[Dict[str, Any]]:
-    """Pairs where Pearson or Spearman reaches the threshold, with both values."""
-    def rounded(value):
-        return round(float(value), 2) if pd.notna(value) else None
+    counts, x_edges, y_edges = np.histogram2d(pair["x"], pair["y"], bins=DENSITY_BINS)
 
-    pairs = []
-    columns = pearson.columns
-    for i in range(len(columns)):
-        for j in range(i + 1, len(columns)):
-            r, rho = pearson.iloc[i, j], spearman.iloc[i, j]
-            if any(pd.notna(v) and abs(v) >= threshold for v in (r, rho)):
-                pairs.append({"col1": columns[i], "col2": columns[j], "value": rounded(r), "spearman": rounded(rho)})
-    return pairs
+    x_cell = np.clip(np.digitize(pair["x"], x_edges) - 1, 0, DENSITY_BINS - 1)
+    y_cell = np.clip(np.digitize(pair["y"], y_edges) - 1, 0, DENSITY_BINS - 1)
+    sparse = pair[counts[x_cell, y_cell] <= SPARSE_CELL_MAX]
+    sparse_total = len(sparse)
+    if sparse_total > MAX_SPARSE_POINTS:
+        sparse = sparse.sample(n=MAX_SPARSE_POINTS, random_state=42)
 
+    def centers(edges):
+        return [float(v) for v in 0.5 * (edges[:-1] + edges[1:])]
 
-def cramers_v(a: pd.Series, b: pd.Series):
-    """Bias-corrected Cramér's V (Bergsma 2013), from 0 to 1. None if it can't be computed."""
-    table = pd.crosstab(a, b)
-    n = table.values.sum()
-    rows, cols = table.shape
-    if n < 2 or rows < 2 or cols < 2:
-        return None
-
-    expected = np.outer(table.sum(axis=1), table.sum(axis=0)) / n
-    chi2 = ((table.values - expected) ** 2 / expected).sum()
-
-    phi2 = max(0.0, chi2 / n - (cols - 1) * (rows - 1) / (n - 1))
-    rows_corr = rows - (rows - 1) ** 2 / (n - 1)
-    cols_corr = cols - (cols - 1) ** 2 / (n - 1)
-    denominator = min(rows_corr - 1, cols_corr - 1)
-    return float(np.sqrt(phi2 / denominator)) if denominator > 0 else None
-
-
-def correlation_ratio(categories: pd.Series, values: pd.Series):
-    """Correlation ratio η: how much of the values' variance the categories explain (0 to 1)."""
-    pair = pd.DataFrame({"category": categories.values, "value": values.values}).dropna()
-    total = pair["value"].var(ddof=0)
-    if pair.empty or pair["category"].nunique() < 2 or total == 0:
-        return None
-    group_means = pair.groupby("category")["value"].transform("mean")
-    return float(np.sqrt(group_means.var(ddof=0) / total))
+    return {
+        "kind": "density",
+        "total": total,
+        "x": centers(x_edges),
+        "y": centers(y_edges),
+        # Plotly wants rows = y; None leaves empty cells blank
+        "z": [[int(c) if c else None for c in row] for row in counts.T],
+        "sparse_x": sparse["x"].tolist(),
+        "sparse_y": sparse["y"].tolist(),
+        "sparse_total": sparse_total,
+    }
 
 
 def build_crosstab_plot(a: pd.Series, b: pd.Series) -> Dict[str, Any]:
@@ -231,3 +179,19 @@ def build_group_boxes(categories: pd.Series, values: pd.Series) -> Dict[str, Any
             boxes.append({"category": str(name), "count": len(group), **box})
     boxes.sort(key=lambda box: box["median"])
     return {"kind": "boxes", "total": len(pair), "boxes": boxes}
+
+
+def pair_plot_payload(columns: dict, df: pd.DataFrame, x: str, y: str):
+    """The chart for two columns, chosen by their types; None if the pair has no chart."""
+    x_type, y_type = columns[x]["type"], columns[y]["type"]
+
+    if x_type in CORRELATED_TYPES and y_type in CORRELATED_TYPES:
+        return build_pair_plot(numeric_values(df[x], x_type), numeric_values(df[y], y_type))
+
+    if x_type != "Categorical" or columns[x]["unique_values"] > MAX_ASSOCIATION_CATEGORIES:
+        return None
+    if y_type == "Boolean" or (y_type == "Categorical" and columns[y]["unique_values"] <= MAX_ASSOCIATION_CATEGORIES):
+        return build_crosstab_plot(category_values(df[x], x_type), category_values(df[y], y_type))
+    if y_type == "Numeric":
+        return build_group_boxes(category_values(df[x], x_type), pd.to_numeric(df[y], errors="coerce"))
+    return None

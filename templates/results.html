@@ -120,9 +120,9 @@
         <div class="correlation-box correlation-box-offset">
             <h3>Categorical Associations <span class="keep-case">(V or η ≥ {{ data.association_threshold }})</span></h3>
             <p class="correlation-subtitle">
-                Relationships involving categorical columns, from 0 (unrelated) to 1 (one fully determines the other).
-                <strong>V</strong> (Cramér's V) compares two categorical columns;
-                <strong>η</strong> (correlation ratio) shows how much a category explains a number, e.g. department → salary.
+                Strong relationships involving categorical columns, from 0 (unrelated) to 1 (fully dependent).
+                <strong>V</strong> (Cramér's V) measures how much two categorical columns depend on each other;
+                <strong>η</strong> (correlation ratio) how much a category explains a number.
             </p>
             {{ ui.association_table(data.associations) }}
         </div>
