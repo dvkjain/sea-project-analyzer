@@ -9,6 +9,7 @@ DATA_DIR = os.environ.get("SEA_DATA_DIR", os.path.dirname(os.path.abspath(__file
 DB_NAME = os.path.join(DATA_DIR, "reports.db")
 DATA_STORE_DIR = os.path.join(DATA_DIR, "data_store")
 os.makedirs(DATA_STORE_DIR, exist_ok=True)
+REPORT_TTL_HOURS = 1
 
 
 def dataset_path(report_id: str) -> str:
@@ -31,7 +32,7 @@ def init_db():
 init_db()
 
 
-def cleanup_data_store(safe_hours: int = 1):
+def cleanup_data_store(safe_hours: int = REPORT_TTL_HOURS):
     """Removes .parquet files older than safe_hours, including ones no report points to."""
     if not os.path.exists(DATA_STORE_DIR):
         return
@@ -50,51 +51,62 @@ def cleanup_data_store(safe_hours: int = 1):
                 pass
 
 
-def save_report(report: dict, max_records: int = 1000, safe_hours: int = 1) -> str:
+def _delete_reports(conn: sqlite3.Connection, report_ids: list):
+    """Deletes these reports and their data files."""
+    if not report_ids:
+        return
+    placeholders = ",".join("?" for _ in report_ids)
+    conn.execute(f"DELETE FROM reports WHERE report_id IN ({placeholders})", report_ids)
+    for rid in report_ids:
+        try:
+            os.remove(dataset_path(rid))
+        except OSError:
+            pass
+
+
+def save_report(report: dict, max_records: int = 1000, safe_hours: int = REPORT_TTL_HOURS) -> str:
     """Saves the report, then deletes expired reports and their data files."""
     report_id = report["report_id"]
     report_json = json.dumps(report)
-    
+
     with sqlite3.connect(DB_NAME) as conn:
+        # On a re-save (a type change) only the data changes: created_at is kept, so the
+        # report still expires an hour after the upload, together with its data file
         conn.execute(
-            "INSERT OR REPLACE INTO reports (report_id, data) VALUES (?, ?)",
+            "INSERT INTO reports (report_id, data) VALUES (?, ?) "
+            "ON CONFLICT(report_id) DO UPDATE SET data = excluded.data",
             (report_id, report_json)
         )
-        
+
         cursor = conn.execute(
-            f"""
-            SELECT report_id FROM reports 
-            WHERE created_at <= datetime('now', '-{safe_hours} hour')
-               OR report_id NOT IN (
-                   SELECT report_id FROM reports 
-                   ORDER BY created_at DESC 
-                   LIMIT {max_records}
-               )
             """
+            SELECT report_id FROM reports
+            WHERE created_at <= datetime('now', ?)
+               OR report_id NOT IN (
+                   SELECT report_id FROM reports
+                   ORDER BY created_at DESC
+                   LIMIT ?
+               )
+            """,
+            (f"-{safe_hours} hours", max_records),
         )
-        to_delete = [row[0] for row in cursor.fetchall()]
-        
-        if to_delete:
-            placeholders = ",".join("?" for _ in to_delete)
-            conn.execute(f"DELETE FROM reports WHERE report_id IN ({placeholders})", to_delete)
-            
-            for rid in to_delete:
-                parquet_path = os.path.join(DATA_STORE_DIR, f"{rid}.parquet")
-                if os.path.exists(parquet_path):
-                    try:
-                        os.remove(parquet_path)
-                    except OSError:
-                        pass
+        _delete_reports(conn, [row[0] for row in cursor.fetchall()])
 
     cleanup_data_store(safe_hours=safe_hours)
-        
+
     return report_id
 
 
 def get_report(report_id: str) -> Optional[dict]:
-    """Fetches a report by its ID and parses it back into a Python dictionary."""
+    """The report, or None if it doesn't exist or is older than REPORT_TTL_HOURS (then it's deleted)."""
     with sqlite3.connect(DB_NAME) as conn:
-        cursor = conn.execute("SELECT data FROM reports WHERE report_id = ?", (report_id,))
-        row = cursor.fetchone()
-        
+        row = conn.execute(
+            "SELECT data, created_at > datetime('now', ?) FROM reports WHERE report_id = ?",
+            (f"-{REPORT_TTL_HOURS} hours", report_id),
+        ).fetchone()
+        if row and not row[1]:
+            # Expired: cleanup otherwise only runs on the next upload, which may never come
+            _delete_reports(conn, [report_id])
+            return None
+
     return json.loads(row[0]) if row else None

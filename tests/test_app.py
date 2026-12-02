@@ -295,7 +295,7 @@ def test_type_change_recomputes_associations():
 def test_associations_on_the_page_and_in_the_pdf():
     report_id = upload(associations_csv(), "assoc.csv")
     html = client.get(f"/reports/{report_id}").text
-    assert "Categorical Associations" in html and "η 0.9" in html
+    assert "Categorical associations" in html and "η 0.9" in html
     assert client.get(f"/export/pdf/{report_id}").status_code == 200
 
 
@@ -332,3 +332,48 @@ def test_pairs_without_a_chart_are_404():
 def test_association_rows_open_the_chart():
     html = client.get(f"/reports/{upload(associations_csv(), 'assoc.csv')}").text
     assert 'data-action="open-association"' in html
+
+
+# ---------- Expiry (reports last REPORT_TTL_HOURS after the upload) ----------
+
+import sqlite3  # noqa: E402
+import time  # noqa: E402
+
+import report_store  # noqa: E402
+
+
+def age_report(report_id, hours):
+    """Pretends the report was uploaded `hours` ago (its row and its data file)."""
+    with sqlite3.connect(report_store.DB_NAME) as conn:
+        conn.execute("UPDATE reports SET created_at = datetime('now', ?) WHERE report_id = ?", (f"-{hours} hours", report_id))
+    then = time.time() - hours * 3600
+    os.utime(report_store.dataset_path(report_id), (then, then))
+
+
+def created_at(report_id):
+    with sqlite3.connect(report_store.DB_NAME) as conn:
+        row = conn.execute("SELECT created_at FROM reports WHERE report_id = ?", (report_id,)).fetchone()
+    return row[0] if row else None
+
+
+def test_expired_report_is_not_served_even_without_new_uploads():
+    report_id = upload()
+    age_report(report_id, 0.5)
+    assert client.get(f"/reports/{report_id}").status_code == 200
+
+    age_report(report_id, 1.5)          # nobody uploads anything in between
+    assert client.get(f"/reports/{report_id}").status_code == 404
+    assert created_at(report_id) is None                         # deleted, not just hidden
+    assert not os.path.exists(report_store.dataset_path(report_id))
+
+
+def test_type_change_does_not_restart_the_clock():
+    report_id = upload()
+    age_report(report_id, 0.9)
+    before = created_at(report_id)
+    assert change_type(report_id, "department", "Text").status_code == 200
+    assert created_at(report_id) == before
+
+    age_report(report_id, 1.1)
+    assert client.get(f"/reports/{report_id}").status_code == 404
+    assert change_type(report_id, "department", "Categorical").status_code == 404   # not "data expired"

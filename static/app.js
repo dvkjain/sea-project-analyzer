@@ -25,13 +25,19 @@ document.addEventListener('click', event => {
 // Theme
 function applyTheme(isDark) {
     document.body.classList.toggle('dark-theme', isDark);
-    document.getElementById('theme-toggle').textContent = isDark ? 'Toggle Light Mode' : 'Toggle Dark Mode';
+    document.getElementById('theme-toggle').textContent = isDark ? 'Light mode' : 'Dark mode';
 }
 
 function toggleTheme() {
     const isDark = !document.body.classList.contains('dark-theme');
     localStorage.setItem('theme', isDark ? 'dark' : 'light');
     applyTheme(isDark);
+    // Recolour the charts already on the page
+    const c = themeColors();
+    document.querySelectorAll('.js-plotly-plot').forEach(chart => Plotly.relayout(chart, {
+        paper_bgcolor: c.surface, plot_bgcolor: c.surface, 'font.color': c.text,
+        'xaxis.gridcolor': c.grid, 'yaxis.gridcolor': c.grid, 'xaxis.zerolinecolor': c.grid, 'yaxis.zerolinecolor': c.grid,
+    }));
 }
 
 
@@ -82,15 +88,27 @@ function showErrorToast(message) {
 
 
 // Charts
-const CHART_COLORS = { paper_bgcolor: '#ffffff', plot_bgcolor: '#ffffff', font: { color: '#0f172a' } };
+// Charts take the page's colours (CSS variables), so they follow light and dark mode
+function themeColors() {
+    const css = getComputedStyle(document.body);
+    const get = name => css.getPropertyValue(name).trim();
+    return { surface: get('--surface'), text: get('--text'), grid: get('--border') };
+}
+
+function themed(layout) {
+    const c = themeColors();
+    const axis = extra => ({ gridcolor: c.grid, zerolinecolor: c.grid, ...extra });
+    return { ...layout, paper_bgcolor: c.surface, plot_bgcolor: c.surface, font: { color: c.text },
+             xaxis: axis(layout.xaxis), yaxis: axis(layout.yaxis) };
+}
 
 const MATRICES = {
-    pearson: { data: pageData.correlation_matrix, title: 'Pearson Correlation Matrix' },
-    spearman: { data: pageData.spearman_matrix, title: 'Spearman Correlation Matrix' },
+    pearson: { data: pageData.correlation_matrix },
+    spearman: { data: pageData.spearman_matrix },
 };
 
 function renderHeatmap(method = 'pearson') {
-    const { data: matrix, title } = MATRICES[method];
+    const { data: matrix } = MATRICES[method];
     if (!matrix || matrix.columns.length < 2) {
         document.getElementById('globalCorr').innerHTML =
             '<div class="chart-empty">Need at least two numeric or boolean columns to render the correlation matrix.</div>';
@@ -98,7 +116,7 @@ function renderHeatmap(method = 'pearson') {
     }
     Plotly.react('globalCorr',
         [{ z: matrix.matrix, x: matrix.columns, y: matrix.columns, type: 'heatmap', colorscale: 'RdBu', zmin: -1, zmax: 1 }],
-        { title, autosize: true, height: 520, ...CHART_COLORS });
+        themed({ autosize: true, height: 440, margin: { t: 10, r: 20, b: 60, l: 100 } }));
 }
 
 function showMatrix(button) {
@@ -113,15 +131,15 @@ function renderColumnPlot(plot, elementId, columnName) {
     switch (plot.type) {
         case 'histogram_binned':
             trace = { x: plot.x, y: plot.y, type: 'bar', customdata: plot.customdata, hovertemplate: '%{customdata}<extra></extra>', marker: { color: '#2b8cbe' } };
-            layout = { title: `Histogram - ${columnName}`, xaxis: { title: columnName }, yaxis: { title: 'Frequency' }, bargap: 0 };
+            layout = { title: 'Histogram', xaxis: { title: columnName }, yaxis: { title: 'Frequency' }, bargap: 0.02 };
             break;
         case 'bar':
             trace = { x: plot.labels, y: plot.values, type: 'bar', marker: { color: '#fdae61' } };
-            layout = { title: `Count per category - ${columnName}`, xaxis: { title: columnName }, yaxis: { title: 'Count' } };
+            layout = { title: 'Count per category', xaxis: { title: columnName }, yaxis: { title: 'Count' } };
             break;
         case 'pie':
             trace = { labels: plot.labels, values: plot.values, type: 'pie' };
-            layout = { title: `Distribution - ${columnName}` };
+            layout = { title: 'Share of values' };
             break;
         case 'boxplot_precomputed':
             trace = {
@@ -130,12 +148,12 @@ function renderColumnPlot(plot, elementId, columnName) {
                 x: plot.outliers.length ? [plot.outliers] : undefined,
                 boxpoints: 'all', jitter: 0, pointpos: 0, marker: { color: '#1d4ed8', symbol: 'circle-open' }, line: { color: '#1d4ed8' }
             };
-            layout = { title: `Boxplot - ${columnName}` };
+            layout = { title: 'Boxplot', yaxis: { showticklabels: false } };
             break;
         default:
             return;
     }
-    Plotly.newPlot(elementId, [trace], { ...layout, autosize: true, ...CHART_COLORS });
+    Plotly.newPlot(elementId, [trace], themed({ ...layout, autosize: true, margin: { t: 40, r: 20, b: 50, l: 60 } }), { responsive: true });
 }
 
 // Fetched only when the modal opens, from all rows; the chart depends on the two columns' types
@@ -159,10 +177,9 @@ async function openPairModal(pair) {
     const count = n => n.toLocaleString();
     const layout = {
         margin: { t: 20, l: 60, r: 20, b: 50 },
-        xaxis: { title: col1, gridcolor: '#f1f5f9' },
-        yaxis: { title: col2, gridcolor: '#f1f5f9' },
+        xaxis: { title: col1 },
+        yaxis: { title: col2 },
         showlegend: false,
-        ...CHART_COLORS,
     };
     let traces;
 
@@ -204,7 +221,7 @@ async function openPairModal(pair) {
             + (capped ? ' Categories with many outliers show a sample of them; the most extreme are always included.' : '');
     }
 
-    Plotly.newPlot('scatterPlotDiv', traces, layout, { responsive: true });
+    Plotly.newPlot('scatterPlotDiv', traces, themed(layout), { responsive: true });
 }
 
 function closeScatterModal() {
@@ -223,6 +240,17 @@ if (page === 'results') {
     renderColumnPlot(pageData.plot, 'colChart', pageData.column_name);
     renderColumnPlot(pageData.boxplot, 'boxplotChart', pageData.column_name);
 } else if (page === 'upload') {
+    const input = document.getElementById('file');
+    const dropzone = input.closest('.dropzone');
+    input.addEventListener('change', () => {
+        const file = input.files[0];
+        document.getElementById('file-name').textContent = file ? file.name : 'Drop a file here or click to choose';
+        dropzone.classList.toggle('has-file', Boolean(file));
+    });
+    // The file input covers the drop zone, so dropping a file works natively; this only highlights it
+    ['dragenter', 'dragover'].forEach(name => dropzone.addEventListener(name, () => dropzone.classList.add('is-dragover')));
+    ['dragleave', 'drop'].forEach(name => dropzone.addEventListener(name, () => dropzone.classList.remove('is-dragover')));
+
     document.getElementById('upload-form').addEventListener('submit', () => {
         document.getElementById('submit-btn').style.display = 'none';
         document.getElementById('loading-spinner').classList.add('is-visible');

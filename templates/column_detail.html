@@ -2,115 +2,105 @@
 {% import "macros.html" as ui %}
 {% set stats = column.column_stats %}
 
-{% block title %}Column Details - {{ column.column_name }}{% endblock %}
+{% block title %}{{ column.column_name }} · {{ column.filename }} · Sea Analyzer{% endblock %}
 {% block page %}column{% endblock %}
 
-{% block nav %}
-<a href="{{ url_for('results_view', report_id=column.report_id) }}" class="back-btn">&larr; Back to Report</a>
+{% block actions %}
+<a href="{{ url_for('home') }}" class="btn btn-ghost">New analysis</a>
 {% endblock %}
 
 {% block content %}
-<section class="hero">
-    <div class="hero-copy">
-        <span class="kicker">Column Details</span>
-        <h1 class="page-title">{{ column.column_name }}</h1>
-        <p class="page-subtitle">Detailed statistical breakdown for column <strong>{{ column.column_name }}</strong> in <code>{{ column.filename }}</code>.</p>
-    </div>
+<nav class="breadcrumb">
+    <a href="{{ url_for('results_view', report_id=column.report_id) }}">← {{ column.filename }}</a>
+</nav>
+
+<header class="page-head">
+    <h1>{{ column.column_name }} <span class="badge badge-{{ stats.type | lower }}">{{ stats.type }}</span></h1>
+    <p class="muted">
+        {{ "{:,}".format(stats.non_null) }} of {{ "{:,}".format(column.summary.total_rows) }} rows filled
+        · {{ stats.missing_pct }}% missing
+        · {{ "{:,}".format(stats.unique_values) }} unique values ({{ stats.unique_ratio }}%)
+    </p>
+</header>
+
+<section class="section">
+    <h2>Statistics</h2>
     <div class="panel">
-        <div class="summary-strip">
-            <span class="badge badge-{{ stats.type | lower }}">{{ stats.type }}</span>
-            <span class="summary-pill">Missing: {{ stats.missing }} ({{ stats.missing_pct }}%)</span>
-            <span class="summary-pill">Unique: {{ stats.unique_values }}</span>
-        </div>
-    </div>
-</section>
-
-<div class="stats-shell">
-    <section class="card">
-        <h3 class="section-heading">General Overview</h3>
-        <div class="metrics-grid metrics-grid-narrow">
-            {{ ui.metric("Total Rows", column.summary.total_rows) }}
-            {{ ui.metric("Non-Null Count", stats.non_null) }}
-            {{ ui.metric("Missing Values", stats.missing ~ " (" ~ stats.missing_pct ~ "%)", danger=stats.missing > 0) }}
-            {{ ui.metric("Unique Values", stats.unique_values) }}
-            {{ ui.metric("Unique Ratio", stats.unique_ratio ~ "%") }}
-        </div>
-    </section>
-
-    <section class="card card-section-spaced">
-        <h3 class="section-heading">Statistical Details</h3>
-
         {% if stats.type == "Numeric" %}
-            <div class="metrics-grid metrics-grid-compact">
+            <div class="metrics-grid metrics-grid-wide">
                 {{ ui.metric("Mean", stats.mean) }}
-                {{ ui.metric("Std Dev", stats.std) }}
+                {{ ui.metric("Std dev", stats.std) }}
                 {{ ui.metric("Min", stats.min) }}
                 {{ ui.metric("Q1 (25%)", stats.q1) }}
-                {{ ui.metric("Median (50%)", stats.median) }}
+                {{ ui.metric("Median", stats.median) }}
                 {{ ui.metric("Q3 (75%)", stats.q3) }}
                 {{ ui.metric("Max", stats.max) }}
                 {{ ui.metric("Outliers", stats.outliers, danger=stats.outliers > 0) }}
-                {{ ui.metric("Zero Count", stats.zero_count) }}
-                {{ ui.metric("Coeff. Variation", stats.coefficient_of_variation) }}
+                {{ ui.metric("Zeros", stats.zero_count) }}
+                {{ ui.metric("Coeff. of variation", stats.coefficient_of_variation) }}
                 {{ ui.metric("Skewness", stats.skewness ~ " (" ~ stats.skew_label ~ ")") }}
                 {{ ui.metric("Kurtosis", stats.kurtosis) }}
             </div>
         {% elif stats.type == "Date" %}
             <div class="metrics-grid metrics-grid-wide">
-                {{ ui.metric("Earliest Date", stats.earliest) }}
-                {{ ui.metric("Latest Date", stats.latest) }}
-                {{ ui.metric("Date Span", stats.date_span_days ~ " days") }}
+                {{ ui.metric("Earliest", stats.earliest) }}
+                {{ ui.metric("Latest", stats.latest) }}
+                {{ ui.metric("Span", stats.date_span_days ~ " days") }}
             </div>
         {% elif stats.type == "Boolean" %}
             <div class="metrics-grid metrics-grid-wide">
-                {{ ui.metric("True Count", stats.true_count, extra_class="metric-item-boolean-true") }}
-                {{ ui.metric("False Count", stats.false_count, extra_class="metric-item-boolean-false") }}
+                {{ ui.metric("True", stats.true_count, extra_class="metric-item-boolean-true") }}
+                {{ ui.metric("False", stats.false_count, extra_class="metric-item-boolean-false") }}
             </div>
         {% elif stats.type == "Text" %}
             <div class="metrics-grid metrics-grid-wide">
-                {{ ui.metric("Avg Character Length", stats.avg_length) }}
-                {{ ui.metric("Min Length", stats.min_length) }}
-                {{ ui.metric("Max Length", stats.max_length) }}
-                {{ ui.metric("Avg Word Count", stats.avg_word_count) }}
+                {{ ui.metric("Avg length", stats.avg_length) }}
+                {{ ui.metric("Min length", stats.min_length) }}
+                {{ ui.metric("Max length", stats.max_length) }}
+                {{ ui.metric("Avg words", stats.avg_word_count) }}
             </div>
         {% else %}
             <div class="metrics-grid metrics-grid-wide">
-                {{ ui.metric("Most Frequent", stats.most_frequent) }}
+                {{ ui.metric("Most frequent", stats.most_frequent) }}
                 {% if stats.entropy is defined %}
                     {{ ui.metric("Entropy", stats.entropy) }}
                 {% endif %}
             </div>
         {% endif %}
+    </div>
+</section>
+
+{% if column.correlations %}
+    <section class="section">
+        <h2>Strong correlations <span class="muted">|r| or |ρ| ≥ {{ column.summary.correlation_threshold }}</span></h2>
+        {{ ui.correlation_table(column.correlations) }}
     </section>
+{% endif %}
 
-    {% if column.correlations %}
-        <section class="correlation-box card-section-spaced">
-            <h3>Related Correlations <span class="keep-case">(|r| or |&rho;| &ge; {{ column.summary.correlation_threshold }})</span></h3>
-            {{ ui.correlation_table(column.correlations) }}
-        </section>
-    {% endif %}
-
-    {# Charts go inside a padded box, never on it: Plotly sizes itself to its own element #}
-    {% if column.plot and column.plot.type != "none" %}
-        <section class="chart-card card-section-spaced">
-            <div id="colChart" class="viz-chart"></div>
-        </section>
-    {% endif %}
-
-    {% if stats.type == "Numeric" %}
-        <section class="chart-card card-section-spaced">
-            <div id="boxplotChart" class="viz-chart-boxplot"></div>
-            {% set box = stats.boxplot %}
-            {% if box.outliers_total is defined and box.outliers_total > box.outliers | length %}
-                <p class="chart-caption">
-                    Showing {{ "{:,}".format(box.outliers | length) }} of {{ "{:,}".format(box.outliers_total) }} outliers:
-                    the most extreme ones on each side are always included, the rest are a random sample.
-                    The box and whiskers are calculated from all values.
-                </p>
-            {% endif %}
-        </section>
-    {% endif %}
-</div>
+{% if column.plot and column.plot.type != "none" or stats.type == "Numeric" %}
+    <section class="section">
+        <h2>Distribution</h2>
+        {# Charts go inside a padded box, never on it: Plotly sizes itself to its own element #}
+        {% if column.plot and column.plot.type != "none" %}
+            <div class="panel">
+                <div id="colChart" class="viz-chart"></div>
+            </div>
+        {% endif %}
+        {% if stats.type == "Numeric" %}
+            <div class="panel">
+                <div id="boxplotChart" class="viz-chart-boxplot"></div>
+                {% set box = stats.boxplot %}
+                {% if box.outliers_total is defined and box.outliers_total > box.outliers | length %}
+                    <p class="chart-caption">
+                        Showing {{ "{:,}".format(box.outliers | length) }} of {{ "{:,}".format(box.outliers_total) }} outliers:
+                        the most extreme ones on each side are always included, the rest are a random sample.
+                        The box and whiskers are calculated from all values.
+                    </p>
+                {% endif %}
+            </div>
+        {% endif %}
+    </section>
+{% endif %}
 {% endblock %}
 
 {% block modals %}{{ ui.scatter_modal() }}{% endblock %}

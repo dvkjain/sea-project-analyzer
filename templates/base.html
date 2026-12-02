@@ -3,19 +3,21 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>{% block title %}Sea Project Analyzer{% endblock %}</title>
-    <link rel="stylesheet" href="{{ url_for('static', path='styles.css') }}?v=6">
+    <title>{% block title %}Sea Analyzer{% endblock %}</title>
+    <link rel="stylesheet" href="{{ url_for('static', path='styles.css') }}?v=7">
 </head>
 <body data-page="{% block page %}{% endblock %}">
-    <header class="top-bar">
-        <div class="top-bar-group">{% block nav %}{% endblock %}</div>
-        <div class="top-bar-group top-bar-actions">
-            {% block actions %}{% endblock %}
-            <button type="button" id="theme-toggle" class="theme-toggle-btn" data-action="toggle-theme">Toggle Dark Mode</button>
+    <header class="app-header">
+        <div class="container app-header-inner">
+            <a href="{{ url_for('home') }}" class="brand"><span class="brand-mark"></span>Sea Analyzer</a>
+            <nav class="header-actions">
+                {% block actions %}{% endblock %}
+                <button type="button" id="theme-toggle" class="btn btn-ghost" data-action="toggle-theme">Dark mode</button>
+            </nav>
         </div>
     </header>
 
-    <main class="container">
+    <main class="container page">
         {% block content %}{% endblock %}
     </main>
 
@@ -24,6 +26,6 @@
     {# tojson escapes <, >, & and ', so this is safe inside a script tag #}
     <script type="application/json" id="page-data">{% block page_data %}{}{% endblock %}</script>
     {% block scripts %}{% endblock %}
-    <script src="{{ url_for('static', path='app.js') }}?v=5"></script>
+    <script src="{{ url_for('static', path='app.js') }}?v=6"></script>
 </body>
 </html>

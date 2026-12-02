@@ -1,7 +1,15 @@
 {% macro metric(label, value, danger=false, extra_class="") -%}
 <div class="metric-item{% if extra_class %} {{ extra_class }}{% endif %}">
     <span class="metric-label">{{ label }}</span>
-    <span class="metric-value{% if danger %} metric-value-danger{% endif %}">{{ value }}</span>
+    <span class="metric-value{% if danger %} metric-value-danger{% endif %}">{{ value | num }}</span>
+</div>
+{%- endmacro %}
+
+
+{% macro stat(label, value, note="") -%}
+<div class="stat">
+    <span class="stat-label">{{ label }}</span>
+    <span class="stat-value">{{ value }}{% if note %} <span class="stat-note">{{ note }}</span>{% endif %}</span>
 </div>
 {%- endmacro %}
 

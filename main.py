@@ -17,10 +17,16 @@ MAX_UPLOAD_BYTES = 4 * 1024 * 1024
 
 app = FastAPI(title="Sea Project - CSV Analyzer")
 templates = Jinja2Templates(directory=os.path.join(BASE_DIR, "templates"))
+
+
+def format_number(value):
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return value
+    return f"{value:,.2f}".rstrip("0").rstrip(".")
+
+
+templates.env.filters["num"] = format_number
 app.mount("/static", StaticFiles(directory=os.path.join(BASE_DIR, "static")), name="static")
-
-# Routes are plain `def`: FastAPI runs them in a threadpool, so pandas work doesn't block the server
-
 
 def read_upload(filename: str, content: bytes) -> pd.DataFrame:
     """Parses an uploaded file into a DataFrame based on its extension."""
