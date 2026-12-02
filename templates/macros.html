@@ -1,0 +1,83 @@
+{% macro metric(label, value, danger=false, extra_class="") -%}
+<div class="metric-item{% if extra_class %} {{ extra_class }}{% endif %}">
+    <span class="metric-label">{{ label }}</span>
+    <span class="metric-value{% if danger %} metric-value-danger{% endif %}">{{ value | num }}</span>
+</div>
+{%- endmacro %}
+
+
+{% macro stat(label, value, note="") -%}
+<div class="stat">
+    <span class="stat-label">{{ label }}</span>
+    <span class="stat-value">{{ value }}{% if note %} <span class="stat-note">{{ note }}</span>{% endif %}</span>
+</div>
+{%- endmacro %}
+
+
+{% macro correlation_table(correlations) -%}
+<div class="table-container">
+    <table class="correlation-table">
+        <tbody>
+            {% for item in correlations %}
+                <tr data-action="open-scatter" data-corr-index="{{ loop.index0 }}">
+                    <td class="corr-cols-cell">
+                        <span class="corr-chip">{{ item.col1 }}</span>
+                        <span class="corr-icon">&harr;</span>
+                        <span class="corr-chip">{{ item.col2 }}</span>
+                    </td>
+                    <td class="corr-value-cell">
+                        <span class="corr-badge" title="Pearson">r {{ item.value if item.value is not none else "–" }}</span>
+                        {% if item.spearman is defined %}
+                            <span class="corr-badge corr-badge-spearman" title="Spearman">ρ {{ item.spearman if item.spearman is not none else "–" }}</span>
+                        {% endif %}
+                    </td>
+                </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+{%- endmacro %}
+
+
+{% macro association_table(associations) -%}
+<div class="table-container">
+    <table class="correlation-table">
+        <tbody>
+            {% for item in associations %}
+                {% set is_eta = item.measure == "eta" %}
+                <tr data-action="open-association" data-assoc-index="{{ loop.index0 }}">
+                    <td class="corr-cols-cell">
+                        <span class="corr-chip">{{ item.col1 }}</span>
+                        <span class="corr-icon">{{ "&rarr;" | safe if is_eta else "&harr;" | safe }}</span>
+                        <span class="corr-chip">{{ item.col2 }}</span>
+                    </td>
+                    <td class="corr-value-cell">
+                        <span class="corr-badge corr-badge-association" title="{{ 'Correlation ratio' if is_eta else 'Cramér’s V' }}">
+                            {{ "η" if is_eta else "V" }} {{ item.value }}
+                        </span>
+                    </td>
+                </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+{%- endmacro %}
+
+
+{% macro scatter_modal() -%}
+<div id="scatterModal" class="modal-overlay">
+    <div class="modal-content">
+        <div class="modal-header">
+            <h3 id="modalTitle" class="modal-title">Scatter Plot</h3>
+            <button type="button" class="close-btn" data-action="close-modal" aria-label="Close">&times;</button>
+        </div>
+        <div id="scatterPlotDiv" class="scatter-plot"></div>
+        <p id="modalCaption" class="modal-caption"></p>
+    </div>
+</div>
+{%- endmacro %}
+
+
+{% macro plotly_script() -%}
+<script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+{%- endmacro %}

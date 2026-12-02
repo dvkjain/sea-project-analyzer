@@ -1,71 +1,26 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Sea Project Analyzer</title>
-    <link rel="stylesheet" href="{{ url_for('static', path='styles.css') }}?v=2">
-</head>
-<body>
-    <div style="position: absolute; top: 20px; right: 20px;">
-        <button id="theme-toggle" onclick="toggleTheme()" class="theme-toggle-btn">Toggle Dark Mode</button>
-    </div>
-    
-    <main class="container">
-        <section class="hero">
-            <div class="hero-copy">
-                <span class="kicker">Sea Project Analyzer</span>
-                <h1 class="page-title">Upload a file for Analysis</h1>
-                <p class="page-subtitle">Drop in a dataset and get a clean breakdown of missing values, numeric summaries, outliers, and strong correlations.</p>
-            </div>
+{% extends "base.html" %}
 
-            <div class="panel">
-                <form id="upload-form" class="upload-form" action="/analyze" method="post" enctype="multipart/form-data">
-                    <div class="file-field">
-                        <label class="file-label" for="file">Select a supported file</label>
-                        <input id="file" type="file" name="file" accept=".csv,.xls,.xlsx,.json" required>
-                        <p class="helper-text">CSV, XLS, XLSX, and JSON files are supported.</p>
-                    </div>
+{% block page %}upload{% endblock %}
 
-                    <div class="disclaimer-box">
-                        <p><strong>Privacy & Usage Notice:</strong> This is a demonstration tool.</p>
-                        
-                        <p>Do <strong>NOT</strong> upload datasets containing real sensitive, personal, or confidential information (such as, but not limited to, SSNs, emails, financial, or health data).</p>
-                        
-                        <p><strong>BY USING THIS SYSTEM, you agree to only upload public, dummy, or previously anonymized data.</strong></p>
-                        
-                        <p>All files are processed temporarily and automatically deleted from the servers after a short period.</p>
-                    </div>
+{% block content %}
+<section class="upload">
+    <h1>Analyze a dataset</h1>
+    <p class="muted">Get column types, summary statistics, outliers, correlations and data quality alerts in seconds.</p>
 
-                    <div class="actions">
-                        <button id="submit-btn" class="primary-btn" type="submit">Analyze Data</button>
-                    </div>
+    <form id="upload-form" class="upload-card" action="{{ url_for('analyze_csv') }}" method="post" enctype="multipart/form-data">
+        <label class="dropzone" for="file">
+            <input id="file" type="file" name="file" accept=".csv,.xls,.xlsx,.json" required>
+            <span class="dropzone-title" id="file-name">Drop a file here or click to choose</span>
+            <span class="dropzone-hint">CSV, XLS, XLSX or JSON · up to 4 MB</span>
+        </label>
 
-                    <div id="loading-spinner" class="loading-spinner" style="display: none;">
-                        <span class="spinner-icon" aria-hidden="true">Process initiated... this can take a few seconds.</span>
-                    </div>
-                </form>
-            </div>
-        </section>
-    </main>
+        <button id="submit-btn" class="btn btn-primary btn-block" type="submit">Analyze</button>
+        <p id="loading-spinner" class="loading-spinner">Analyzing… this can take a few seconds.</p>
 
-    <script>
-        // Form submission logic
-        document.addEventListener("DOMContentLoaded", function () {
-            const form = document.getElementById('upload-form');
-            const submitBtn = document.getElementById('submit-btn');
-            const spinner = document.getElementById('loading-spinner');
-
-            if (form) {
-                form.addEventListener('submit', function () {
-                    // Hide the submit button and show the loading spinner to prevent double submissions
-                    submitBtn.style.display = 'none';
-                    spinner.style.display = 'block';
-                });
-            }
-        });
-    </script>
-
-    <script src="{{ url_for('static', path='app.js') }}?v=2"></script>
-</body>
-</html>
+        <p class="notice">
+            This is a demonstration tool: only upload public, dummy or anonymized data, never personal,
+            financial, health or other confidential information. Files are deleted automatically after a short time.
+        </p>
+    </form>
+</section>
+{% endblock %}

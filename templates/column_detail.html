@@ -1,245 +1,116 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Column Details - {{ column.column_name }}</title>
-    <link rel="stylesheet" href="{{ url_for('static', path='styles.css') }}?v=2">
-</head>
-<body>
-    <div class="result-actions flex-between" style="margin-bottom: 24px;">
-        <a href="{{ url_for('results_view', report_id=column.report_id) }}" class="back-btn">&larr; Back to Report</a>
-        <button id="theme-toggle" onclick="toggleTheme()" class="theme-toggle-btn">Toggle Dark Mode</button>
-    </div>
+{% extends "base.html" %}
+{% import "macros.html" as ui %}
+{% set stats = column.column_stats %}
 
-    <div class="container">
-        <section class="hero">
-            <div class="hero-copy">
-                <span class="kicker">Column Details</span>
-                <h1 class="page-title">{{ column.column_name }}</h1>
-                <p class="page-subtitle">Detailed statistical breakdown for column <strong>{{ column.column_name }}</strong> in <code>{{ column.filename }}</code>.</p>
+{% block title %}{{ column.column_name }} · {{ column.filename }} · Sea Analyzer{% endblock %}
+{% block page %}column{% endblock %}
+
+{% block actions %}
+<a href="{{ url_for('home') }}" class="btn btn-ghost">New analysis</a>
+{% endblock %}
+
+{% block content %}
+<nav class="breadcrumb">
+    <a href="{{ url_for('results_view', report_id=column.report_id) }}">← {{ column.filename }}</a>
+</nav>
+
+<header class="page-head">
+    <h1>{{ column.column_name }} <span class="badge badge-{{ stats.type | lower }}">{{ stats.type }}</span></h1>
+    <p class="muted">
+        {{ "{:,}".format(stats.non_null) }} of {{ "{:,}".format(column.summary.total_rows) }} rows filled
+        · {{ stats.missing_pct }}% missing
+        · {{ "{:,}".format(stats.unique_values) }} unique values ({{ stats.unique_ratio }}%)
+    </p>
+</header>
+
+<section class="section">
+    <h2>Statistics</h2>
+    <div class="panel">
+        {% if stats.type == "Numeric" %}
+            <div class="metrics-grid metrics-grid-wide">
+                {{ ui.metric("Mean", stats.mean) }}
+                {{ ui.metric("Std dev", stats.std) }}
+                {{ ui.metric("Min", stats.min) }}
+                {{ ui.metric("Q1 (25%)", stats.q1) }}
+                {{ ui.metric("Median", stats.median) }}
+                {{ ui.metric("Q3 (75%)", stats.q3) }}
+                {{ ui.metric("Max", stats.max) }}
+                {{ ui.metric("Outliers", stats.outliers, danger=stats.outliers > 0) }}
+                {{ ui.metric("Zeros", stats.zero_count) }}
+                {{ ui.metric("Coeff. of variation", stats.coefficient_of_variation) }}
+                {{ ui.metric("Skewness", stats.skewness ~ " (" ~ stats.skew_label ~ ")") }}
+                {{ ui.metric("Kurtosis", stats.kurtosis) }}
             </div>
-            <div class="panel">
-                <div class="summary-strip">
-                    <span class="badge badge-{{ column.column_stats.type | lower }}">
-                        {{ column.column_stats.type }}
-                    </span>
-                    <span class="summary-pill">Missing: {{ column.column_stats.missing }} ({{ column.column_stats.missing_pct }}%)</span>
-                    <span class="summary-pill">Unique: {{ column.column_stats.unique_values }}</span>
-                </div>
+        {% elif stats.type == "Date" %}
+            <div class="metrics-grid metrics-grid-wide">
+                {{ ui.metric("Earliest", stats.earliest) }}
+                {{ ui.metric("Latest", stats.latest) }}
+                {{ ui.metric("Span", stats.date_span_days ~ " days") }}
             </div>
-        </section>
-
-        <div class="stats-shell">
-            <section class="card">
-                <h3 class="section-heading">General Overview</h3>
-                <div class="metrics-grid metrics-grid-narrow">
-                    <div class="metric-item">
-                        <span class="metric-label">Total Rows</span>
-                        <span class="metric-value">{{ column.summary.total_rows }}</span>
-                    </div>
-                    <div class="metric-item">
-                        <span class="metric-label">Non-Null Count</span>
-                        <span class="metric-value">{{ column.column_stats.non_null }}</span>
-                    </div>
-                    <div class="metric-item">
-                        <span class="metric-label">Missing Values</span>
-                        <span class="metric-value{% if column.column_stats.missing > 0 %} metric-value-danger{% endif %}">
-                            {{ column.column_stats.missing }} ({{ column.column_stats.missing_pct }}%)
-                        </span>
-                    </div>
-                    <div class="metric-item">
-                        <span class="metric-label">Unique Values</span>
-                        <span class="metric-value">{{ column.column_stats.unique_values }}</span>
-                    </div>
-                    <div class="metric-item">
-                        <span class="metric-label">Unique Ratio</span>
-                        <span class="metric-value">{{ column.column_stats.unique_ratio }}%</span>
-                    </div>
-                </div>
-            </section>
-
-            <section class="card card-section-spaced">
-                <h3 class="section-heading">Statistical Details</h3>
-
-                {% if column.column_stats.type == "Numeric" %}
-                    <div class="metrics-grid metrics-grid-compact">
-                        <div class="metric-item">
-                            <span class="metric-label">Mean</span>
-                            <span class="metric-value">{{ column.column_stats.mean }}</span>
-                        </div>
-                        <div class="metric-item">
-                            <span class="metric-label">Std Dev</span>
-                            <span class="metric-value">{{ column.column_stats.std }}</span>
-                        </div>
-                        <div class="metric-item">
-                            <span class="metric-label">Min</span>
-                            <span class="metric-value">{{ column.column_stats.min }}</span>
-                        </div>
-                        <div class="metric-item">
-                            <span class="metric-label">Q1 (25%)</span>
-                            <span class="metric-value">{{ column.column_stats.q1 }}</span>
-                        </div>
-                        <div class="metric-item">
-                            <span class="metric-label">Median (50%)</span>
-                            <span class="metric-value">{{ column.column_stats.median }}</span>
-                        </div>
-                        <div class="metric-item">
-                            <span class="metric-label">Q3 (75%)</span>
-                            <span class="metric-value">{{ column.column_stats.q3 }}</span>
-                        </div>
-                        <div class="metric-item">
-                            <span class="metric-label">Max</span>
-                            <span class="metric-value">{{ column.column_stats.max }}</span>
-                        </div>
-                        <div class="metric-item">
-                            <span class="metric-label">Outliers</span>
-                            <span class="metric-value{% if column.column_stats.outliers > 0 %} metric-value-danger{% endif %}">
-                                {{ column.column_stats.outliers }}
-                            </span>
-                        </div>
-                        <div class="metric-item">
-                            <span class="metric-label">Zero Count</span>
-                            <span class="metric-value">{{ column.column_stats.zero_count }}</span>
-                        </div>
-                        <div class="metric-item">
-                            <span class="metric-label">Coeff. Variation</span>
-                            <span class="metric-value">{{ column.column_stats.coefficient_of_variation }}</span>
-                        </div>
-                        <div class="metric-item">
-                            <span class="metric-label">Skewness</span>
-                            <span class="metric-value">{{ column.column_stats.skewness }} ({{ column.column_stats.skew_label }})</span>
-                        </div>
-                        <div class="metric-item">
-                            <span class="metric-label">Kurtosis</span>
-                            <span class="metric-value">{{ column.column_stats.kurtosis }}</span>
-                        </div>
-                    </div>
-
-                {% elif column.column_stats.type == "Date" %}
-                    <div class="metrics-grid metrics-grid-wide">
-                        <div class="metric-item">
-                            <span class="metric-label">Earliest Date</span>
-                            <span class="metric-value">{{ column.column_stats.earliest }}</span>
-                        </div>
-                        <div class="metric-item">
-                            <span class="metric-label">Latest Date</span>
-                            <span class="metric-value">{{ column.column_stats.latest }}</span>
-                        </div>
-                        <div class="metric-item">
-                            <span class="metric-label">Date Span</span>
-                            <span class="metric-value">{{ column.column_stats.date_span_days }} days</span>
-                        </div>
-                    </div>
-
-                {% elif column.column_stats.type == "Boolean" %}
-                    <div class="metrics-grid metrics-grid-wide">
-                        <div class="metric-item metric-item-boolean-true">
-                            <span class="metric-label">True Count</span>
-                            <span class="metric-value">{{ column.column_stats.true_count }}</span>
-                        </div>
-                        <div class="metric-item metric-item-boolean-false">
-                            <span class="metric-label">False Count</span>
-                            <span class="metric-value">{{ column.column_stats.false_count }}</span>
-                        </div>
-                    </div>
-
-                {% elif column.column_stats.type == "Text" %}
-                    <div class="metrics-grid metrics-grid-wide">
-                        <div class="metric-item">
-                            <span class="metric-label">Avg Character Length</span>
-                            <span class="metric-value">{{ column.column_stats.avg_length }}</span>
-                        </div>
-                        <div class="metric-item">
-                            <span class="metric-label">Min Length</span>
-                            <span class="metric-value">{{ column.column_stats.min_length }}</span>
-                        </div>
-                        <div class="metric-item">
-                            <span class="metric-label">Max Length</span>
-                            <span class="metric-value">{{ column.column_stats.max_length }}</span>
-                        </div>
-                        <div class="metric-item">
-                            <span class="metric-label">Avg Word Count</span>
-                            <span class="metric-value">{{ column.column_stats.avg_word_count }}</span>
-                        </div>
-                    </div>
-
-                {% else %}
-                    <div class="metrics-grid metrics-grid-wide">
-                        <div class="metric-item">
-                            <span class="metric-label">Most Frequent</span>
-                            <span class="metric-value">{{ column.column_stats.most_frequent }}</span>
-                        </div>
-                        {% if column.column_stats.entropy is defined %}
-                        <div class="metric-item">
-                            <span class="metric-label">Entropy</span>
-                            <span class="metric-value">{{ column.column_stats.entropy }}</span>
-                        </div>
-                        {% endif %}
-                    </div>
+        {% elif stats.type == "Boolean" %}
+            <div class="metrics-grid metrics-grid-wide">
+                {{ ui.metric("True", stats.true_count, extra_class="metric-item-boolean-true") }}
+                {{ ui.metric("False", stats.false_count, extra_class="metric-item-boolean-false") }}
+            </div>
+        {% elif stats.type == "Text" %}
+            <div class="metrics-grid metrics-grid-wide">
+                {{ ui.metric("Avg length", stats.avg_length) }}
+                {{ ui.metric("Min length", stats.min_length) }}
+                {{ ui.metric("Max length", stats.max_length) }}
+                {{ ui.metric("Avg words", stats.avg_word_count) }}
+            </div>
+        {% else %}
+            <div class="metrics-grid metrics-grid-wide">
+                {{ ui.metric("Most frequent", stats.most_frequent) }}
+                {% if stats.entropy is defined %}
+                    {{ ui.metric("Entropy", stats.entropy) }}
                 {% endif %}
-            </section>
-
-            {% if column.correlations %}
-                <section class="correlation-box card-section-spaced">
-                    <h3>Related Correlations (|r| &ge; {{ column.summary.correlation_threshold }})</h3>
-                    
-                    <div class="table-container">
-                        <table class="correlation-table">
-                            <tbody>
-                                {% for item in column.correlations %}
-                                    <tr onclick='openScatterModal("{{ item.col1 }}", "{{ item.col2 }}", {{ item.scatter_x | tojson }}, {{ item.scatter_y | tojson }})'>
-                                        <td class="corr-cols-cell">
-                                            <span class="corr-chip">{{ item.col1 }}</span>
-                                            <span class="corr-icon">&harr;</span>
-                                            <span class="corr-chip">{{ item.col2 }}</span>
-                                        </td>
-                                        <td class="corr-value-cell">
-                                            <span class="corr-badge">{{ item.value }}</span>
-                                        </td>
-                                    </tr>
-                                {% endfor %}
-                            </tbody>
-                        </table>
-                    </div>
-                </section>
-            {% endif %}
-        </div>
-    </div>
-
-    <script src="https://cdn.plot.ly/plotly-latest.min.js"></script>
-    
-    {% if column.plot and column.plot.type != "none" %}
-    <div class="viz-shell">
-        <div id="colChart" class="card viz-chart"></div>
-    </div>
-    {% endif %}
-    
-    {% if column.column_stats.type == "Numeric" %}
-    <div class="viz-shell viz-shell-compact">
-        <div class="card viz-card">
-            <div id="boxplotChart" class="viz-chart-boxplot"></div>
-        </div>
-    </div>
-    {% endif %}
-
-    <div id="scatterModal" class="modal-overlay">
-        <div class="modal-content">
-            <div class="modal-header">
-                <h3 id="modalTitle" class="modal-title">Scatter Plot</h3>
-                <button onclick="closeScatterModal()" class="close-btn">&times;</button>
             </div>
-            <div id="scatterPlotDiv" style="width:100%; height:400px;"></div>
-        </div>
+        {% endif %}
     </div>
+</section>
 
-    <script src="{{ url_for('static', path='app.js') }}?v=2"></script>
-    <script>
-        initColumnDetail(
-            {{ column.plot | tojson }},
-            {% if column.column_stats.type == "Numeric" %}{{ column.column_stats.boxplot | tojson }}{% else %}null{% endif %},
-            "{{ column.column_name }}"
-        );
-    </script>
-</body>
-</html>
+{% if column.correlations %}
+    <section class="section">
+        <h2>Strong correlations <span class="muted">|r| or |ρ| ≥ {{ column.summary.correlation_threshold }}</span></h2>
+        {{ ui.correlation_table(column.correlations) }}
+    </section>
+{% endif %}
+
+{% if column.plot and column.plot.type != "none" or stats.type == "Numeric" %}
+    <section class="section">
+        <h2>Distribution</h2>
+        {# Charts go inside a padded box, never on it: Plotly sizes itself to its own element #}
+        {% if column.plot and column.plot.type != "none" %}
+            <div class="panel">
+                <div id="colChart" class="viz-chart"></div>
+            </div>
+        {% endif %}
+        {% if stats.type == "Numeric" %}
+            <div class="panel">
+                <div id="boxplotChart" class="viz-chart-boxplot"></div>
+                {% set box = stats.boxplot %}
+                {% if box.outliers_total is defined and box.outliers_total > box.outliers | length %}
+                    <p class="chart-caption">
+                        Showing {{ "{:,}".format(box.outliers | length) }} of {{ "{:,}".format(box.outliers_total) }} outliers:
+                        the most extreme ones on each side are always included, the rest are a random sample.
+                        The box and whiskers are calculated from all values.
+                    </p>
+                {% endif %}
+            </div>
+        {% endif %}
+    </section>
+{% endif %}
+{% endblock %}
+
+{% block modals %}{{ ui.scatter_modal() }}{% endblock %}
+
+{% block page_data %}{{ {
+    "report_id": column.report_id,
+    "column_name": column.column_name,
+    "plot": column.plot,
+    "boxplot": stats.boxplot if stats.type == "Numeric" else none,
+    "correlations": column.correlations,
+} | tojson }}{% endblock %}
+
+{% block scripts %}{{ ui.plotly_script() }}{% endblock %}

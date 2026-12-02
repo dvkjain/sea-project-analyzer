@@ -1,6 +1,20 @@
+"""Per-type statistics for a column."""
 import math
 import pandas as pd
-from analyzer.helpers import safe_number, skew_label, TRUE_VALS, FALSE_VALS
+from analyzer.column_types import to_bool
+
+
+def safe_number(value, digits=2):
+    """Rounds a number to the specified digits, returning 'N/A' for NaN values."""
+    return "N/A" if pd.isna(value) else round(float(value), digits)
+
+
+def skew_label(skew_val):
+    """Returns a descriptive label for the skewness value."""
+    if pd.isna(skew_val):
+        return "N/A"
+    return "Right Skewed" if skew_val > 1 else ("Left Skewed" if skew_val < -1 else "Normal")
+
 
 def build_numeric_stats(series: pd.Series) -> dict:
     """Generate descriptive statistics for numeric columns."""
@@ -10,7 +24,7 @@ def build_numeric_stats(series: pd.Series) -> dict:
         zero_keys = ("outliers", "zero_count", "negative_count", "positive_count")
         all_keys = [
             "outliers", "mean", "median", "std", "variance", "min", "max", "q1", "q3", "p95", 
-            "distribution", "skew", "skewness", "kurtosis", "coefficient_of_variation", 
+            "distribution", "skew_label", "skewness", "kurtosis", "coefficient_of_variation", 
             "zero_count", "negative_count", "positive_count"
         ]
         return {k: 0 if k in zero_keys else "N/A" for k in all_keys}
@@ -56,13 +70,10 @@ def build_date_stats(series: pd.Series) -> dict:
 
 def build_boolean_stats(series: pd.Series) -> dict:
     """Generate statistics for boolean columns."""
-    norm = series.astype(str).str.strip().str.lower()
-    true_set = {str(v).lower() for v in TRUE_VALS}
-    false_set = {str(v).lower() for v in FALSE_VALS}
-    
+    values = [to_bool(v) for v in series.dropna()]
     return {
-        "true_count": int(norm.isin(true_set).sum()),
-        "false_count": int(norm.isin(false_set).sum()),
+        "true_count": sum(1 for v in values if v is True),
+        "false_count": sum(1 for v in values if v is False),
     }
 
 def build_categorical_stats(series: pd.Series, top_values_limit: int) -> dict:

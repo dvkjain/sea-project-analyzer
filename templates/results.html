@@ -1,281 +1,186 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Dataset Analysis Report</title>
-    <link rel="stylesheet" href="{{ url_for('static', path='styles.css') }}">
-</head>
-<body>
-    <div class="result-actions" style="display: flex; justify-content: space-between; align-items: center; padding: 16px 20px;">
-        <a href="/" class="back-btn">← Analyze Another File</a>
-        
-        <div style="display: flex; gap: 12px; align-items: center;">
-            <a href="/export/pdf/{{ data.report_id }}" class="primary-btn" style="padding: 8px 16px; font-size: 14px; text-decoration: none;">Download PDF</a>
-            
-            <button id="theme-toggle" onclick="toggleTheme()" class="theme-toggle-btn">Toggle Dark Mode</button>
-        </div>
-    </div>
-    <div class="container">
-        <section class="hero">
-            <div class="hero-copy">
-                <span class="kicker">Dataset report</span>
-                <h1 class="page-title">Analysis Report: {{ data.filename }}</h1>
-                <p class="page-subtitle">Overview of the uploaded file, with key metrics and dedicated pages for each column.</p>
+{% extends "base.html" %}
+{% import "macros.html" as ui %}
+
+{% block title %}{{ data.filename }} · Sea Analyzer{% endblock %}
+{% block page %}results{% endblock %}
+
+{% macro column_card(col_name, stats, hidden) -%}
+<article class="col-card{% if hidden %} is-hidden-column{% endif %}" data-column-card data-column-name="{{ col_name }}">
+    <div class="col-card-head">
+        {% if hidden %}
+            <span class="col-name">{{ col_name }}</span>
+        {% else %}
+            <a class="col-name" href="{{ url_for('column_detail', report_id=data.report_id, column_name=col_name) }}">{{ col_name }}</a>
+        {% endif %}
+        <div class="col-actions">
+            <button type="button" class="badge badge-{{ stats.type | lower }} type-dropdown-toggle" data-action="toggle-type-menu" title="Change type">
+                {{ stats.type }} ▾
+            </button>
+            <div class="type-menu-dropdown">
+                <div class="type-menu-header">Change type to</div>
+                {% for option in ["Numeric", "Categorical", "Text", "Date", "Boolean"] %}
+                    <button type="button" data-action="set-type" data-type="{{ option }}">{{ option }}</button>
+                {% endfor %}
+                <button type="button" class="danger-option" data-action="set-type" data-type="Identifier">Identifier (hide)</button>
             </div>
-            <div class="panel">
-                <div class="summary-strip">
-                    <span class="summary-pill">Report: {{ data.report_id }}</span>
-                </div>
-            </div>
-        </section>
-
-        <div class="stats-shell">
-            <div class="grid">
-                <div class="card">
-                    <h3>Total Rows</h3>
-                    <p>{{ data.total_rows }}</p>
-                </div>
-                <div class="card">
-                    <h3>Total Columns</h3>
-                    <p>{{ data.total_columns }}</p>
-                </div>
-                <div class="card">
-                    <h3>Missing Values</h3>
-                    <p>{{ data.total_missing_values }}</p>
-                </div>
-            </div>
-
-            <div class="feature-grid">
-                <div class="feature-card">
-                    <h3>Duplicate Rows</h3>
-                    <p>{{ data.duplicate_rows }} rows ({{ data.duplicate_rows_pct }}%) repeat exactly across the dataset.</p>
-                </div>
-                <div class="feature-card">
-                    <h3>Type Mix</h3>
-                    <p>{{ data.numeric_columns }} numeric, {{ data.categorical_columns }} categorical, {{ data.text_columns }} text, {{ data.date_columns }} date, and {{ data.boolean_columns }} boolean column(s).</p>
-                </div>
-            </div>
-
-            {% if data.correlations %}
-                <div class="correlation-box">
-                    <h3>Strong Correlation Insights (|r| ≥ {{ data.correlation_threshold }})</h3>
-                    <p class="correlation-subtitle">Significant linear relationships were detected between the following variables:</p>
-                    
-                    <div class="table-container">
-                        <table class="correlation-table">
-                            <tbody>
-                                {% for item in data.correlations %}
-                                    <tr onclick='openScatterModal("{{ item.col1 }}", "{{ item.col2 }}", {{ item.scatter_x | tojson }}, {{ item.scatter_y | tojson }})'>
-                                        <td class="corr-cols-cell">
-                                            <span class="corr-chip">{{ item.col1 }}</span>
-                                            <span class="corr-icon">↔</span>
-                                            <span class="corr-chip">{{ item.col2 }}</span>
-                                        </td>
-                                        <td class="corr-value-cell">
-                                            <span class="corr-badge">{{ item.value }}</span>
-                                        </td>
-                                    </tr>
-                                {% endfor %}
-                            </tbody>
-                        </table>
-                    </div>
-                </div>
-            {% endif %}
-
-            <div class="correlation-box correlation-box-offset">
-                <h3>Correlation Matrix for numerical and boolean columns</h3>
-                <div id="globalCorr" class="global-corr-plot"></div>
-            </div>
-
-            <div class="feature-grid">
-                <div class="feature-card">
-                    <h3>IDs</h3>
-                    {% if data.id_columns %}
-                        <p>{{ data.id_columns | join(', ') }}</p>
-                    {% else %}
-                        <p>No identifier columns were detected.</p>
-                    {% endif %}
-                </div>
-                <div class="feature-card">
-                    <h3>High Missingness</h3>
-                    {% if data.high_missing_columns %}
-                        <p>{{ data.high_missing_columns | join(', ') }}</p>
-                    {% else %}
-                        <p>No columns crossed the missing-data alert threshold.</p>
-                    {% endif %}
-                </div>
-                <div class="feature-card">
-                    <h3>Constant Columns</h3>
-                    {% if data.constant_columns %}
-                        <p>{{ data.constant_columns | join(', ') }}</p>
-                    {% else %}
-                        <p>No constant columns were detected.</p>
-                    {% endif %}
-                </div>
-            </div>
-
-            <section>
-                <div class="section-header">
-                    <div>
-                        <h2 class="section-title">Official Columns</h2>
-                        <p class="section-note">Click “See more details” to open a dedicated page for the column.</p>
-                    </div>
-                </div>
-
-                <div class="column-grid" id="official-columns">
-                    {% for col_name, stats in data.columns.items() %}
-                        {% set is_hidden = (stats.type == 'Identifier') or (col_name in data.id_columns) %}
-
-                <article class="col-card {% if is_hidden %}is-hidden-column{% endif %}" data-column-card data-column-name="{{ col_name }}">
-                    <div class="col-title">
-                        <div>
-                            <h4>{{ col_name }}</h4>
-                            <p class="column-note">
-                                {% if is_hidden %}
-                                    Identifier column hidden from official analytics. Select another type in the menu to restore.
-                                {% else %}
-                                    Click to view detailed analysis and additional metrics.
-                                {% endif %}
-                            </p>
-                        </div>
-                        <div class="col-actions" style="position: relative;">
-                            <button type="button" class="badge badge-{{ stats.type | lower }} type-dropdown-toggle" onclick="toggleTypeMenu(event, '{{ col_name }}')">
-                                {{ stats.type }} ▾
-                            </button>
-                            
-                            <div id="menu-{{ col_name }}" class="type-menu-dropdown" style="display: none;">
-                                <div class="type-menu-header">Change type to:</div>
-                                <button type="button" onclick="changeColumnType('{{ data.report_id }}', '{{ col_name }}', 'Numeric')">Numeric</button>
-                                <button type="button" onclick="changeColumnType('{{ data.report_id }}', '{{ col_name }}', 'Categorical')">Categorical</button>
-                                <button type="button" onclick="changeColumnType('{{ data.report_id }}', '{{ col_name }}', 'Text')">Text</button>
-                                <button type="button" onclick="changeColumnType('{{ data.report_id }}', '{{ col_name }}', 'Date')">Date</button>
-                                <button type="button" onclick="changeColumnType('{{ data.report_id }}', '{{ col_name }}', 'Boolean')">Boolean</button>
-                                <button type="button" class="danger-option" onclick="changeColumnType('{{ data.report_id }}', '{{ col_name }}', 'Identifier')">Identifier (Hide)</button>
-                            </div>
-                        </div>
-                    </div>
-
-                    <div class="column-summary">
-                        {% if stats.type == "Numeric" %}
-                            <div class="metrics-grid">
-                                <div class="metric-item">
-                                    <span class="metric-label">Mean</span>
-                                    <span class="metric-value">{{ stats.mean }}</span>
-                                </div>
-                                <div class="metric-item">
-                                    <span class="metric-label">Median</span>
-                                    <span class="metric-value">{{ stats.median }}</span>
-                                </div>
-                                <div class="metric-item">
-                                    <span class="metric-label">Outliers</span>
-                                    <span class="metric-value{% if stats.outliers > 0 %} metric-value-danger{% endif %}">{{ stats.outliers }}</span>
-                                </div>
-                            </div>
-                        {% elif stats.type == "Date" %}
-                            <div class="metrics-grid metrics-grid-2">
-                                <div class="metric-item">
-                                    <span class="metric-label">Earliest</span>
-                                    <span class="metric-value">{{ stats.earliest }}</span>
-                                </div>
-                                <div class="metric-item">
-                                    <span class="metric-label">Latest</span>
-                                    <span class="metric-value">{{ stats.latest }}</span>
-                                </div>
-                            </div>
-                        {% elif stats.type == "Boolean" %}
-                            <div class="metrics-grid metrics-grid-2">
-                                <div class="metric-item metric-item-boolean-true">
-                                    <span class="metric-label">True</span>
-                                    <span class="metric-value">{{ stats.true_count }}</span>
-                                </div>
-                                <div class="metric-item metric-item-boolean-false">
-                                    <span class="metric-label">False</span>
-                                    <span class="metric-value">{{ stats.false_count }}</span>
-                                </div>
-                            </div>
-                        {% elif stats.type == "Text" %}
-                            <div class="metrics-grid">
-                                <div class="metric-item">
-                                    <span class="metric-label">Average Length</span>
-                                    <span class="metric-value">{{ stats.avg_length }} chars</span>
-                                </div>
-                                <div class="metric-item">
-                                    <span class="metric-label">Average Words</span>
-                                    <span class="metric-value">{{ stats.avg_word_count }} words</span>
-                                </div>
-                            </div>
-                        {% elif stats.type == "Identifier" %}
-                            <div class="metrics-grid">
-                                <div class="metric-item">
-                                    <span class="metric-label">Unique Values</span>
-                                    <span class="metric-value">{{ stats.unique_values }}</span>
-                                </div>
-                                <div class="metric-item">
-                                    <span class="metric-label">Missing</span>
-                                    <span class="metric-value">{{ stats.missing }}</span>
-                                </div>
-                            </div>
-                        {% else %}
-                            <div class="metrics-grid">
-                                <div class="metric-item">
-                                    <span class="metric-label">Most Frequent</span>
-                                    <span class="metric-value">{{ stats.most_frequent }}</span>
-                                </div>
-                                <div class="metric-item">
-                                    <span class="metric-label">Amount of Classes</span>
-                                    <span class="metric-value">{{ stats.unique_values }}</span>
-                                </div>
-                            </div>
-                        {% endif %}
-                    </div>
-
-                    <div class="column-footer">
-                        {% if not is_hidden %}
-                            <a class="mini-action-btn" href="{{ url_for('column_detail', report_id=data.report_id, column_name=col_name) }}">See more details</a>
-                        {% endif %}
-                    </div>
-                </article>
-                    {% else %}
-                        <div class="empty-state">No columns were detected in the uploaded file.</div>
-                    {% endfor %}
-                </div>
-            </section>
-
-            <section class="hidden-columns-section">
-                <div class="section-header">
-                    <div>
-                        <h2 class="section-title">Hidden Insights</h2>
-                        <p class="section-note">This section contains cards removed from the official area. You can restore them whenever you want.</p>
-                    </div>
-                </div>
-
-                <div class="column-grid hidden-column-grid" id="hidden-columns">
-                    <div class="empty-state hidden-columns-empty">No hidden columns at the moment.</div>
-                </div>
-            </section>
         </div>
     </div>
 
-    <div id="scatterModal" class="modal-overlay">
-        <div class="modal-content">
-            <div class="modal-header">
-                <h3 id="modalTitle" class="modal-title">Scatter Plot</h3>
-                <button onclick="closeScatterModal()" class="close-btn">&times;</button>
-            </div>
-            <div id="scatterPlotDiv" style="width:100%; height:400px;"></div>
-        </div>
+    <div class="metrics-grid">
+        {% if stats.type == "Numeric" %}
+            {{ ui.metric("Mean", stats.mean) }}
+            {{ ui.metric("Median", stats.median) }}
+            {{ ui.metric("Outliers", stats.outliers, danger=stats.outliers > 0) }}
+        {% elif stats.type == "Date" %}
+            {{ ui.metric("Earliest", stats.earliest) }}
+            {{ ui.metric("Latest", stats.latest) }}
+        {% elif stats.type == "Boolean" %}
+            {{ ui.metric("True", stats.true_count, extra_class="metric-item-boolean-true") }}
+            {{ ui.metric("False", stats.false_count, extra_class="metric-item-boolean-false") }}
+        {% elif stats.type == "Text" %}
+            {{ ui.metric("Avg length", stats.avg_length ~ " chars") }}
+            {{ ui.metric("Avg words", stats.avg_word_count) }}
+        {% elif stats.type == "Identifier" %}
+            {{ ui.metric("Unique", stats.unique_values) }}
+            {{ ui.metric("Missing", stats.missing) }}
+        {% else %}
+            {{ ui.metric("Most frequent", stats.most_frequent) }}
+            {{ ui.metric("Categories", stats.unique_values) }}
+        {% endif %}
     </div>
 
-    <script src="https://cdn.plot.ly/plotly-latest.min.js"></script>
+    {% if stats.missing %}
+        <p class="col-card-foot">{{ stats.missing_pct }}% missing</p>
+    {% endif %}
+</article>
+{%- endmacro %}
 
-    <script src="{{ url_for('static', path='app.js') }}"></script>
+{% block actions %}
+<a href="{{ url_for('home') }}" class="btn btn-ghost">New analysis</a>
+<a href="{{ url_for('export_report_pdf', report_id=data.report_id) }}" class="btn btn-primary">Download PDF</a>
+{% endblock %}
 
-    <script>
-        // Initialize results page behavior (heatmap + hide/restore)
-        initResults({{ data.correlation_matrix | tojson }});
-    </script>
+{% block content %}
+<header class="page-head">
+    <h1>{{ data.filename }}</h1>
+    <p class="muted">Dataset report</p>
+</header>
 
-</body>
-</body>
-</html>
+<section class="summary">
+    {{ ui.stat("Rows", "{:,}".format(data.total_rows)) }}
+    {{ ui.stat("Columns", data.total_columns) }}
+    {{ ui.stat("Missing values", "{:,}".format(data.total_missing_values)) }}
+    {{ ui.stat("Duplicate rows", "{:,}".format(data.duplicate_rows), "%s%%" % data.duplicate_rows_pct) }}
+</section>
+
+{% set counts = data.column_type_counts %}
+<section class="type-mix" aria-label="Column types">
+    <div class="mix-bar">
+        {% for type_name in ["Numeric", "Categorical", "Boolean", "Date", "Text", "Identifier", "Empty"] if counts.get(type_name) %}
+            <span class="mix-{{ type_name | lower }}" style="flex: {{ counts[type_name] }}" title="{{ counts[type_name] }} {{ type_name | lower }}"></span>
+        {% endfor %}
+    </div>
+    <ul class="mix-legend">
+        {% for type_name in ["Numeric", "Categorical", "Boolean", "Date", "Text", "Identifier", "Empty"] if counts.get(type_name) %}
+            <li><span class="dot mix-{{ type_name | lower }}"></span>{{ counts[type_name] }} {{ type_name | lower }}</li>
+        {% endfor %}
+    </ul>
+</section>
+
+<section class="section">
+    <h2>Data quality</h2>
+    <ul class="alerts">
+        {% if data.duplicate_rows %}
+            <li class="alert alert-warn"><strong>Duplicate rows:</strong> {{ "{:,}".format(data.duplicate_rows) }} rows ({{ data.duplicate_rows_pct }}%) repeat exactly.</li>
+        {% endif %}
+        {% if data.high_missing_columns %}
+            <li class="alert alert-warn"><strong>Mostly missing (40% or more):</strong> {{ data.high_missing_columns | join(", ") }}</li>
+        {% endif %}
+        {% if data.constant_columns %}
+            <li class="alert alert-warn"><strong>Constant (a single value):</strong> {{ data.constant_columns | join(", ") }}</li>
+        {% endif %}
+        {% if data.id_columns %}
+            <li class="alert alert-info"><strong>Identifiers, left out of the analysis:</strong> {{ data.id_columns | join(", ") }}</li>
+        {% endif %}
+        {% if not (data.duplicate_rows or data.high_missing_columns or data.constant_columns) %}
+            <li class="alert alert-ok">No duplicates, mostly-missing or constant columns found.</li>
+        {% endif %}
+    </ul>
+</section>
+
+{% if data.correlations %}
+    <section class="section">
+        <h2>Strong correlations <span class="muted">|r| or |ρ| ≥ {{ data.correlation_threshold }}</span></h2>
+        <p class="section-sub">
+            <strong>r</strong> (Pearson) measures how linear a relationship is; <strong>ρ</strong> (Spearman) whether the
+            columns always move together, even along a curve. A high ρ with a lower r points to a curve or to outliers.
+            Click a pair to see its chart.
+        </p>
+        {{ ui.correlation_table(data.correlations) }}
+    </section>
+{% endif %}
+
+{% if data.associations %}
+    <section class="section">
+        <h2>Categorical associations <span class="muted">V or η ≥ {{ data.association_threshold }}</span></h2>
+        <p class="section-sub">
+            From 0 (unrelated) to 1 (fully dependent). <strong>V</strong> (Cramér's V) measures how much two categorical
+            columns depend on each other; <strong>η</strong> (correlation ratio) how much a category explains a number.
+        </p>
+        {{ ui.association_table(data.associations) }}
+    </section>
+{% endif %}
+
+<section class="section">
+    <div class="section-head">
+        <h2>Correlation matrix <span class="muted">numeric and boolean columns</span></h2>
+        {% if data.spearman_matrix is defined %}
+            <div class="segmented" role="group" aria-label="Correlation method">
+                <button type="button" class="is-active" data-action="show-matrix" data-method="pearson">Pearson</button>
+                <button type="button" data-action="show-matrix" data-method="spearman">Spearman</button>
+            </div>
+        {% endif %}
+    </div>
+    <div class="panel">
+        <div id="globalCorr" class="global-corr-plot"></div>
+    </div>
+</section>
+
+<section class="section">
+    <h2>Columns <span class="muted">click a name for its details</span></h2>
+    <div class="col-grid">
+        {% for col_name, stats in data.columns.items() if stats.type != "Identifier" %}
+            {{ column_card(col_name, stats, false) }}
+        {% else %}
+            <p class="muted">Every column is an identifier; change a column's type below to analyze it.</p>
+        {% endfor %}
+    </div>
+
+    {% set hidden_count = data.columns.values() | selectattr("type", "equalto", "Identifier") | list | length %}
+    {% if hidden_count %}
+        <details class="hidden-cols">
+            <summary>Hidden identifier columns ({{ hidden_count }})</summary>
+            <p class="section-sub">Left out of the analysis. Pick another type in a card's menu to bring one back.</p>
+            <div class="col-grid">
+                {% for col_name, stats in data.columns.items() if stats.type == "Identifier" %}
+                    {{ column_card(col_name, stats, true) }}
+                {% endfor %}
+            </div>
+        </details>
+    {% endif %}
+</section>
+
+<footer class="report-meta">Report {{ data.report_id }} · reports and uploaded data are deleted after an hour.</footer>
+{% endblock %}
+
+{% block modals %}{{ ui.scatter_modal() }}{% endblock %}
+
+{% block page_data %}{{ {
+    "report_id": data.report_id,
+    "correlations": data.correlations,
+    "correlation_matrix": data.correlation_matrix,
+    "spearman_matrix": data.spearman_matrix if data.spearman_matrix is defined else none,
+    "associations": data.associations if data.associations is defined else [],
+} | tojson }}{% endblock %}
+
+{% block scripts %}{{ ui.plotly_script() }}{% endblock %}

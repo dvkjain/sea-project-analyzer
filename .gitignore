@@ -216,3 +216,7 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Local app data (uploaded datasets and reports)
+reports.db
+data_store/
