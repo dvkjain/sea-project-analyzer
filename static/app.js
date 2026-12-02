@@ -1,5 +1,4 @@
-// Loaded at the end of <body> by base.html, after Plotly on the pages that use it,
-// so the page and window.Plotly are both ready when this runs.
+// Loaded at the end of <body>, after Plotly, so the page and Plotly are ready when this runs
 
 const pageData = JSON.parse(document.getElementById('page-data')?.textContent || '{}');
 
@@ -10,10 +9,10 @@ const actions = {
     'set-type': option => changeColumnType(option.closest('[data-column-card]').dataset.columnName, option.dataset.type),
     'open-scatter': row => openScatterModal(pageData.correlations[Number(row.dataset.corrIndex)]),
     'close-modal': () => closeScatterModal(),
+    'show-matrix': button => showMatrix(button),
 };
 
 document.addEventListener('click', event => {
-    // Clicking outside a column's menu closes it; clicking the dimmed backdrop closes the modal
     if (!event.target.closest('.col-actions')) closeTypeMenus();
     if (event.target.id === 'scatterModal') closeScatterModal();
 
@@ -84,19 +83,28 @@ function showErrorToast(message) {
 // Charts
 const CHART_COLORS = { paper_bgcolor: '#ffffff', plot_bgcolor: '#ffffff', font: { color: '#0f172a' } };
 
-function renderHeatmap() {
-    const matrix = pageData.correlation_matrix;
+const MATRICES = {
+    pearson: { data: pageData.correlation_matrix, title: 'Pearson Correlation Matrix' },
+    spearman: { data: pageData.spearman_matrix, title: 'Spearman Correlation Matrix' },
+};
+
+function renderHeatmap(method = 'pearson') {
+    const { data: matrix, title } = MATRICES[method];
     if (!matrix || matrix.columns.length < 2) {
         document.getElementById('globalCorr').innerHTML =
             '<div class="chart-empty">Need at least two numeric or boolean columns to render the correlation matrix.</div>';
         return;
     }
-    Plotly.newPlot('globalCorr',
+    Plotly.react('globalCorr',
         [{ z: matrix.matrix, x: matrix.columns, y: matrix.columns, type: 'heatmap', colorscale: 'RdBu', zmin: -1, zmax: 1 }],
-        { title: 'Pearson Correlation Matrix', autosize: true, height: 520, ...CHART_COLORS });
+        { title, autosize: true, height: 520, ...CHART_COLORS });
 }
 
-// A column's chart payload, built on the server (analysis_utils.py)
+function showMatrix(button) {
+    button.parentElement.querySelectorAll('button').forEach(b => b.classList.toggle('is-active', b === button));
+    renderHeatmap(button.dataset.method);
+}
+
 function renderColumnPlot(plot, elementId, columnName) {
     if (!plot || !document.getElementById(elementId)) return;
     let trace, layout;
@@ -129,8 +137,7 @@ function renderColumnPlot(plot, elementId, columnName) {
     Plotly.newPlot(elementId, [trace], { ...layout, autosize: true, ...CHART_COLORS });
 }
 
-// The pair's data is built on the server from all rows, only when the modal opens
-// (analysis_utils.build_pair_plot): every point, or a density map for large data.
+// Fetched only when the modal opens: every point, or a density map for large data
 async function openScatterModal(pair) {
     const caption = document.getElementById('modalCaption');
     document.getElementById('modalTitle').textContent = `${pair.col1} vs ${pair.col2}`;
@@ -158,7 +165,6 @@ async function openScatterModal(pair) {
     let traces;
 
     if (plot.kind === 'points') {
-        // Smaller, more transparent points as their number grows, so dense areas still read
         const small = plot.total > 500;
         traces = [{ x: plot.x, y: plot.y, mode: 'markers', type: 'scattergl',
                     marker: { size: small ? 5 : 8, color: '#4f46e5', opacity: small ? 0.35 : 0.6 } }];
@@ -195,7 +201,6 @@ if (page === 'results') {
     renderColumnPlot(pageData.plot, 'colChart', pageData.column_name);
     renderColumnPlot(pageData.boxplot, 'boxplotChart', pageData.column_name);
 } else if (page === 'upload') {
-    // Swap the button for the spinner so the form can't be sent twice
     document.getElementById('upload-form').addEventListener('submit', () => {
         document.getElementById('submit-btn').style.display = 'none';
         document.getElementById('loading-spinner').classList.add('is-visible');

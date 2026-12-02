@@ -20,7 +20,6 @@ from analyzer.analysis_utils import build_pair_plot
 from analyzer.pdf_generator import create_pdf_report
 from report_store import dataset_path, get_report, save_report
 
-# Folders are resolved from this file, so the app works whatever directory it is started from
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 MAX_UPLOAD_BYTES = 4 * 1024 * 1024
 
@@ -28,7 +27,7 @@ app = FastAPI(title="Sea Project - CSV Analyzer")
 templates = Jinja2Templates(directory=os.path.join(BASE_DIR, "templates"))
 app.mount("/static", StaticFiles(directory=os.path.join(BASE_DIR, "static")), name="static")
 
-# Routes are plain `def`: FastAPI runs them in a threadpool, so pandas work never blocks the server.
+# Routes are plain `def`: FastAPI runs them in a threadpool, so pandas work doesn't block the server
 
 
 def read_upload(filename: str, content: bytes) -> pd.DataFrame:
@@ -85,10 +84,8 @@ def analyze_csv(file: UploadFile = File(...)):
     report = build_report(df, filename)
     save_report(report)
 
-    # Keep the original data so the report can be recalculated when a column's type changes
     df.to_parquet(dataset_path(report["report_id"]))
 
-    # Post/Redirect/Get: reloading the results page won't resubmit the upload
     return RedirectResponse(url=f"/reports/{report['report_id']}", status_code=303)
 
 
@@ -150,6 +147,5 @@ def column_detail(request: Request, report_id: str, column_name: str):
 
 
 if __name__ == "__main__":
-    # `python main.py` starts the server with auto-reload (same as `uvicorn main:app --reload`)
     import uvicorn
     uvicorn.run("main:app", host="127.0.0.1", port=8000, reload=True)

@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>{% block title %}Sea Project Analyzer{% endblock %}</title>
-    <link rel="stylesheet" href="{{ url_for('static', path='styles.css') }}?v=3">
+    <link rel="stylesheet" href="{{ url_for('static', path='styles.css') }}?v=5">
 </head>
 <body data-page="{% block page %}{% endblock %}">
     <header class="top-bar">
@@ -21,9 +21,9 @@
 
     {% block modals %}{% endblock %}
 
-    {# Values for app.js. tojson escapes <, >, & and ' so this is safe inside a script tag. #}
+    {# tojson escapes <, >, & and ', so this is safe inside a script tag #}
     <script type="application/json" id="page-data">{% block page_data %}{}{% endblock %}</script>
     {% block scripts %}{% endblock %}
-    <script src="{{ url_for('static', path='app.js') }}?v=3"></script>
+    <script src="{{ url_for('static', path='app.js') }}?v=4"></script>
 </body>
 </html>

@@ -6,4 +6,4 @@ python-multipart
 numpy
 openpyxl
 pyarrow
-reportlab
+reportlabmatplotlib

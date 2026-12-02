@@ -55,7 +55,7 @@ body.dark-theme {
     --danger: #ef4444;
     --danger-bg: #7f1d1d;
 
-    /* Badges Dark - Usando RGBA para manter a cor de fundo translúcida! */
+    /* Badges */
     --badge-num-bg: rgba(30, 64, 175, 0.3); --badge-num-text: #93c5fd;
     --badge-cat-bg: rgba(107, 33, 168, 0.3); --badge-cat-text: #d8b4fe;
     --badge-date-bg: rgba(6, 95, 70, 0.3); --badge-date-text: #6ee7b7;
@@ -65,7 +65,7 @@ body.dark-theme {
     --badge-empty-bg: rgba(71, 85, 105, 0.3); --badge-empty-text: #cbd5e1;
     --badge-outlier-bg: rgba(185, 28, 28, 0.3); --badge-outlier-text: #fca5a5;
 
-    /* Components Dark */
+    /* Components */
     --corr-table-bg: #1e293b;
     --corr-chip-bg: #334155;
     --corr-chip-text: #cbd5e1;
@@ -123,7 +123,7 @@ h1, h2, h3, h4, p { margin-top: 0; }
 
 .col-actions { position: relative; }
 
-/* Top bar shared by every page (templates/base.html) */
+/* --- TOP BAR --- */
 .top-bar { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 16px 20px 0; }
 .top-bar-group { display: flex; align-items: center; gap: 12px; }
 .top-bar-actions { margin-left: auto; }
@@ -187,6 +187,18 @@ input[type="file"]::file-selector-button:hover { opacity: 0.8; }
 .badge-outlier     { background: var(--badge-outlier-bg); color: var(--badge-outlier-text); }
 
 .corr-badge { background: var(--badge-num-bg); color: var(--badge-num-text); padding: 4px 12px; border-radius: 12px; font-weight: 700; font-size: 0.88rem; display: inline-block; }
+.corr-badge-association { background: var(--badge-date-bg); color: var(--badge-date-text); }
+.association-table tr { cursor: default; }
+.association-table tr:hover { transform: none; box-shadow: none; }
+/* Uppercase headings would turn ρ into Ρ, which reads as a P */
+.keep-case { text-transform: none; }
+.corr-badge-spearman { background: var(--badge-cat-bg); color: var(--badge-cat-text); margin-left: 6px; }
+
+.section-header-inline { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 8px; }
+.section-header-inline h3 { margin-bottom: 0; }
+.segmented { display: inline-flex; border: 1px solid var(--border); border-radius: 999px; padding: 2px; background: var(--surface); }
+.segmented button { background: transparent; color: var(--text-muted); padding: 5px 14px; font-size: 0.8rem; }
+.segmented button.is-active { background: var(--accent); color: #fff; }
 
 /* --- METRICS GRID --- */
 .metrics-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(80px, 1fr)); gap: 8px; margin-bottom: 12px; }
@@ -271,9 +283,7 @@ input[type="file"]::file-selector-button:hover { opacity: 0.8; }
     .col-actions { justify-content: flex-start; margin-top: 8px; width: 100%; }
 }
 
-/* =========================================
-   Security Disclaimer Box
-   ========================================= */
+/* --- DISCLAIMER --- */
 .disclaimer-box {
     margin-top: 12px;
     margin-bottom: 20px;

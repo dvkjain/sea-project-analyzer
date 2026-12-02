@@ -1,5 +1,3 @@
-{# Small pieces used on more than one page. Import with: {% import "macros.html" as ui %} #}
-
 {% macro metric(label, value, danger=false, extra_class="") -%}
 <div class="metric-item{% if extra_class %} {{ extra_class }}{% endif %}">
     <span class="metric-label">{{ label }}</span>
@@ -8,7 +6,6 @@
 {%- endmacro %}
 
 
-{# Clicking a row opens the pair plot; app.js finds the pair by its index in page-data and fetches its data. #}
 {% macro correlation_table(correlations) -%}
 <div class="table-container">
     <table class="correlation-table">
@@ -21,7 +18,35 @@
                         <span class="corr-chip">{{ item.col2 }}</span>
                     </td>
                     <td class="corr-value-cell">
-                        <span class="corr-badge">{{ item.value }}</span>
+                        <span class="corr-badge" title="Pearson">r {{ item.value if item.value is not none else "–" }}</span>
+                        {% if item.spearman is defined %}
+                            <span class="corr-badge corr-badge-spearman" title="Spearman">ρ {{ item.spearman if item.spearman is not none else "–" }}</span>
+                        {% endif %}
+                    </td>
+                </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+{%- endmacro %}
+
+
+{% macro association_table(associations) -%}
+<div class="table-container">
+    <table class="correlation-table association-table">
+        <tbody>
+            {% for item in associations %}
+                {% set is_eta = item.measure == "eta" %}
+                <tr>
+                    <td class="corr-cols-cell">
+                        <span class="corr-chip">{{ item.col1 }}</span>
+                        <span class="corr-icon">{{ "&rarr;" | safe if is_eta else "&harr;" | safe }}</span>
+                        <span class="corr-chip">{{ item.col2 }}</span>
+                    </td>
+                    <td class="corr-value-cell">
+                        <span class="corr-badge corr-badge-association" title="{{ 'Correlation ratio' if is_eta else 'Cramér’s V' }}">
+                            {{ "η" if is_eta else "V" }} {{ item.value }}
+                        </span>
                     </td>
                 </tr>
             {% endfor %}

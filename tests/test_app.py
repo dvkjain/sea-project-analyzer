@@ -59,7 +59,7 @@ def test_detected_types():
     assert columns["employee_id"]["type"] == "Identifier"
     assert columns["department"]["type"] == "Categorical"
     assert columns["age"]["type"] == "Numeric"
-    assert columns["remote"]["type"] == "Boolean"      # capitalised Yes/No
+    assert columns["remote"]["type"] == "Boolean"
     assert columns["hired"]["type"] == "Date"
     assert columns["notes"]["type"] == "Text"
 
@@ -118,7 +118,7 @@ def test_unknown_report_is_404():
 # ---------- Pair plot (opened from a strong correlation) ----------
 
 def correlated_csv(rows: int) -> bytes:
-    # Repeated values keep the columns from being flagged as IDs; y follows x closely
+    # Repeated values, so the columns aren't flagged as IDs
     x = [(i * 37) % (rows // 4) for i in range(rows)]
     return pd.DataFrame({"x": x, "y": [v * 2 + (i % 5) for i, v in enumerate(x)]}).to_csv(index=False).encode()
 
@@ -143,7 +143,7 @@ def test_large_pair_plot_is_a_density_map_of_all_rows():
     plot = pair_plot(upload(correlated_csv(20000))).json()
     assert plot["kind"] == "density"
     assert plot["total"] == 20000
-    assert sum(c for row in plot["z"] for c in row if c) == 20000     # every row is counted in the grid
+    assert sum(c for row in plot["z"] for c in row if c) == 20000
     assert len(plot["sparse_x"]) <= plot["sparse_total"]
 
 
@@ -156,7 +156,6 @@ def test_pair_plot_rejects_unknown_or_non_numeric_columns():
 # ---------- Boxplot outliers ----------
 
 def heavy_tail_csv(rows: int, outlier_every: int) -> bytes:
-    # Values 0-99, plus a far-away value on every `outlier_every`-th row (the outliers)
     values = [1000 + i if i % outlier_every == 0 else i % 100 for i in range(rows)]
     return pd.DataFrame({"amount": values}).to_csv(index=False).encode()
 
@@ -177,5 +176,124 @@ def test_boxplot_keeps_the_extremes_and_says_so_when_capped():
     assert box["outliers_total"] == len(all_outliers) == stats["outliers"] == 4000
     assert len(box["outliers"]) == 2000
     assert min(all_outliers) in box["outliers"] and max(all_outliers) in box["outliers"]
-    assert sorted(all_outliers)[-100:] == sorted(box["outliers"])[-100:]     # the 100 highest are all drawn
+    assert sorted(all_outliers)[-100:] == sorted(box["outliers"])[-100:]
     assert "Showing 2,000 of 4,000 outliers" in client.get(f"/columns/{report_id}/amount").text
+
+
+# ---------- PDF charts ----------
+
+def pdf_images(report_id) -> int:
+    """Number of images embedded in the report's PDF."""
+    return client.get(f"/export/pdf/{report_id}").content.count(b"/Subtype /Image")
+
+
+def test_pdf_has_the_pearson_and_spearman_heatmaps():
+    # A curve, so the two matrices differ (identical images are stored once in a PDF)
+    import math
+    report_id = upload(two_columns_csv(lambda xs: [math.exp(x / 4) for x in xs]), "curve.csv")
+    assert pdf_images(report_id) == 2
+
+
+def test_pdf_has_no_chart_without_two_numeric_columns():
+    report_id = upload(b"name,city\nAna,Lisbon\nBia,Porto\nCaio,Lisbon\n", "text.csv")
+    assert pdf_images(report_id) == 0
+
+
+def test_pdf_survives_markup_in_names():
+    report_id = upload(b"a<b>,c\n1,x\n2,y\n3,x\n", "<odd>.csv")
+    response = client.get(f"/export/pdf/{report_id}")
+    assert response.status_code == 200 and response.content.startswith(b"%PDF")
+
+
+# ---------- Spearman ----------
+
+def two_columns_csv(y_values) -> bytes:
+    x = [i % 50 for i in range(200)]          # repeated values, so x isn't flagged as an ID
+    return pd.DataFrame({"x": x, "y": y_values(x)}).to_csv(index=False).encode()
+
+
+def test_both_matrices_are_stored():
+    report = get_report(upload(correlated_csv(200)))
+    pearson, spearman = report["correlation_matrix"], report["spearman_matrix"]
+    assert pearson["columns"] == spearman["columns"] == ["x", "y"]
+    assert spearman["matrix"][0][0] == 1.0
+
+
+def test_curved_relationship_is_found_by_spearman():
+    import math
+    report = get_report(upload(two_columns_csv(lambda xs: [math.exp(x / 4) for x in xs]), "curve.csv"))
+    (pair,) = report["correlations"]
+    assert pair["value"] < 0.7 <= pair["spearman"]       # Pearson alone would have missed it
+
+
+def test_one_outlier_breaks_pearson_but_not_spearman():
+    with_outlier = lambda xs: [1_000_000 if i == 7 else x + i % 3 for i, x in enumerate(xs)]
+    report = get_report(upload(two_columns_csv(with_outlier), "outlier.csv"))
+    (pair,) = report["correlations"]
+    assert abs(pair["value"]) < 0.2 and pair["spearman"] > 0.9
+
+
+def test_results_page_shows_both_values_and_the_switch():
+    html = client.get(f"/reports/{upload(correlated_csv(200))}").text
+    assert 'data-method="spearman"' in html
+    assert "ρ " in html and "r " in html
+
+
+def test_pdf_lists_spearman():
+    response = client.get(f"/export/pdf/{upload(correlated_csv(200))}")
+    assert response.status_code == 200
+
+
+# ---------- Categorical associations ----------
+
+def associations_csv() -> bytes:
+    import numpy as np
+    rng = np.random.default_rng(0)
+    n = 600
+    dept = rng.choice(["Sales", "Eng", "Support"], n)
+    city = rng.choice(["Lisbon", "Porto", "Paris", "Lyon"], n)
+    return pd.DataFrame({
+        "department": dept,
+        "salary": (pd.Series(dept).map({"Sales": 50, "Eng": 90, "Support": 40}) + rng.normal(0, 5, n)).round(),
+        "city": city,
+        "country": pd.Series(city).map({"Lisbon": "PT", "Porto": "PT", "Paris": "FR", "Lyon": "FR"}),
+        "remote": np.where(dept == "Eng", "yes", "no"),
+        "age": rng.integers(20, 60, n),                                          # unrelated to everything
+        "notes": [f"free text comment number {i}" for i in range(n)],            # text: left out
+        "store": [f"store-{i % 60}" for i in range(n)],                          # 60 categories: left out
+        "store_region": [f"region-{(i % 60) // 6}" for i in range(n)],           # determined by store
+    }).to_csv(index=False).encode()
+
+
+def association_pairs(report):
+    return {(a["col1"], a["col2"], a["measure"]) for a in report["associations"]}
+
+
+def test_categorical_associations_are_found():
+    report = get_report(upload(associations_csv(), "assoc.csv"))
+    assert association_pairs(report) == {
+        ("department", "remote", "cramers_v"),     # only engineers work remotely
+        ("city", "country", "cramers_v"),          # a city belongs to one country
+        ("department", "salary", "eta"),           # salary depends on department
+    }
+    values = [a["value"] for a in report["associations"]]
+    assert values == sorted(values, reverse=True) and min(values) >= 0.5
+
+
+def test_columns_with_too_many_categories_are_left_out():
+    report = get_report(upload(associations_csv(), "assoc.csv"))
+    assert report["columns"]["store"]["unique_values"] == 60
+    assert not any("store" in (a["col1"], a["col2"]) for a in report["associations"])
+
+
+def test_type_change_recomputes_associations():
+    report_id = upload(associations_csv(), "assoc.csv")
+    assert change_type(report_id, "department", "Text").status_code == 200
+    assert association_pairs(get_report(report_id)) == {("city", "country", "cramers_v")}
+
+
+def test_associations_on_the_page_and_in_the_pdf():
+    report_id = upload(associations_csv(), "assoc.csv")
+    html = client.get(f"/reports/{report_id}").text
+    assert "Categorical Associations" in html and "η 0.9" in html
+    assert client.get(f"/export/pdf/{report_id}").status_code == 200

@@ -5,7 +5,11 @@ import pandas as pd
 from analyzer.analysis_utils import (
     build_boxplot_payload,
     build_plot_payload,
-    serialize_corr_matrix,
+    correlation_matrix,
+    correlation_ratio,
+    cramers_v,
+    matrix_payload,
+    strong_pairs,
 )
 from analyzer.helpers import classify_column, normalize_boolean_series, to_bool
 from analyzer.stats_builders import (
@@ -26,7 +30,6 @@ def analyze_column(series: pd.Series, column_name: str, total_rows: int, top_val
 
     inferred_type, is_suggested_id = classify_column(series, column_name)
 
-    # Force type override if requested by the user
     if force_type:
         inferred_type = force_type
         is_suggested_id = (force_type == "Identifier")
@@ -44,7 +47,6 @@ def analyze_column(series: pd.Series, column_name: str, total_rows: int, top_val
         "plot": {"type": "none"}
     }
 
-    # Dispatch to specific stat builder based on type
     if inferred_type == "Numeric":
         base_stats.update(build_numeric_stats(series))
         base_stats["boxplot"] = build_boxplot_payload(series)
@@ -57,7 +59,6 @@ def analyze_column(series: pd.Series, column_name: str, total_rows: int, top_val
     else:
         base_stats.update(build_categorical_stats(series, top_values_limit))
 
-    # Generate plot payload if applicable
     if inferred_type != "Text":
         try:
             base_stats["plot"] = build_plot_payload(series, inferred_type)
@@ -100,29 +101,61 @@ def numeric_values(series: pd.Series, column_type: str) -> pd.Series:
 
 
 def update_report_correlations(report: dict, df: pd.DataFrame):
-    """
-    Recalculates the correlation matrix and identifies high correlations for numeric and boolean columns.
-    Updates the report dictionary with the new correlation data. The points of each strong pair are
-    not stored: the pair plot is built from the original data when the user opens it.
-    """
+    """Pearson and Spearman matrices and strong pairs for the numeric and boolean columns."""
     columns = report["columns"]
     comb_cols = [col for t in CORRELATED_TYPES for col, stats in columns.items() if stats["type"] == t]
-    high_corr, corr_cols, corr_matrix = [], [], []
+    num_df = pd.DataFrame({col: numeric_values(df[col], columns[col]["type"]) for col in comb_cols})
 
-    if comb_cols:
-        num_df = pd.DataFrame({col: numeric_values(df[col], columns[col]["type"]) for col in comb_cols})
-        threshold = report.get("correlation_threshold", 0.7)
-        corr_cols, corr_matrix, high_corr, _ = serialize_corr_matrix(num_df, threshold=threshold)
+    pearson = correlation_matrix(num_df, "pearson")
+    spearman = correlation_matrix(num_df, "spearman")
 
-    report["correlations"] = high_corr
-    report["correlation_matrix"] = {"columns": corr_cols, "matrix": corr_matrix}
+    report["correlations"] = strong_pairs(pearson, spearman, report.get("correlation_threshold", 0.7))
+    report["correlation_matrix"] = matrix_payload(pearson)
+    report["spearman_matrix"] = matrix_payload(spearman)
+
+
+# A different scale from the 0.7 used for correlations: η = 0.5 means the categories explain 25%
+ASSOCIATION_THRESHOLD = 0.5
+MAX_ASSOCIATION_CATEGORIES = 50
+
+
+def category_values(series: pd.Series, column_type: str) -> pd.Series:
+    """The column as category labels (booleans normalised, so "Yes" and "yes" are one category)."""
+    if column_type == "Boolean":
+        return normalize_boolean_series(series)
+    return series.astype(str).str.strip().where(series.notna())
+
+
+def update_report_associations(report: dict, df: pd.DataFrame):
+    """
+    Strong associations involving categorical columns: Cramér's V with categorical and boolean
+    columns, η with numeric ones. Numeric/boolean pairs are left to the correlation heatmaps.
+    """
+    columns = report["columns"]
+    categorical = [c for c, s in columns.items()
+                   if s["type"] == "Categorical" and 2 <= s["unique_values"] <= MAX_ASSOCIATION_CATEGORIES]
+    boolean = [c for c, s in columns.items() if s["type"] == "Boolean"]
+    numeric = [c for c, s in columns.items() if s["type"] == "Numeric"]
+    labels = {c: category_values(df[c], columns[c]["type"]) for c in categorical + boolean}
+
+    pairs = []
+
+    def keep(col1, col2, measure, value):
+        if value is not None and value >= ASSOCIATION_THRESHOLD:
+            pairs.append({"col1": col1, "col2": col2, "measure": measure, "value": round(value, 2)})
+
+    for i, a in enumerate(categorical):
+        for b in categorical[i + 1:] + boolean:
+            keep(a, b, "cramers_v", cramers_v(labels[a], labels[b]))
+        for b in numeric:
+            keep(a, b, "eta", correlation_ratio(labels[a], pd.to_numeric(df[b], errors="coerce")))
+
+    report["associations"] = sorted(pairs, key=lambda pair: pair["value"], reverse=True)
+    report["association_threshold"] = ASSOCIATION_THRESHOLD
 
 
 def summarize_report(report: dict, df: pd.DataFrame):
-    """
-    Recomputes everything report-wide from the column stats: alerts, type counts and
-    correlations. Called after an upload and after every type change, so they can't drift.
-    """
+    """Recomputes alerts, type counts, correlations and associations; used by upload and type changes."""
     columns = report["columns"]
     total_rows = report["total_rows"]
 
@@ -138,6 +171,7 @@ def summarize_report(report: dict, df: pd.DataFrame):
     )
 
     update_report_correlations(report, df)
+    update_report_associations(report, df)
 
     type_counts = Counter(stats["type"] for stats in columns.values())
     report.update({
@@ -171,7 +205,7 @@ def build_report(df: pd.DataFrame, filename: str) -> dict:
     for col in df.columns:
         stats, col_type = analyze_column(df[col], col, total_rows)
 
-        # Mostly-unique columns become Identifiers (on upload only: a type the user picks later wins)
+        # Only on upload: a type the user picks later is never overridden
         is_id_by_rule = (stats["non_null"] > 0 and stats["unique_ratio"] >= 95 and stats["missing"] == 0 and col_type != "Text")
         if stats["is_suggested_id"] or is_id_by_rule:
             stats["type"] = "Identifier"

@@ -2,11 +2,9 @@
 import numpy as np
 import pandas as pd
 
-# Boolean words, compared case-insensitively with surrounding spaces ignored
 TRUE_WORDS = {"true", "yes", "y", "t", "1"}
 FALSE_WORDS = {"false", "no", "n", "f", "0"}
 
-# Common ID keywords for inference
 ID_KEYWORDS = ("id", "code", "uuid", "key", "nif", "cpf")
 
 
@@ -35,27 +33,23 @@ def classify_column(series: pd.Series, column_name: str):
     unique_ratio = unique_vals / len(non_null)
     avg_length = non_null.astype(str).str.len().mean()
 
-    # Heuristic to detect potential Identifier columns.
-    # bool() matters: `avg_length <= 40` is a numpy bool, which can't be saved as JSON.
+    # bool(): `avg_length <= 40` is a numpy bool, which can't be saved as JSON
     is_suggested_id = bool(
         unique_ratio > 0.9
         and avg_length <= 40
         and any(token in column_name.lower() for token in ID_KEYWORDS)
     )
 
-    # Boolean
     if pd.api.types.is_bool_dtype(series) or all(to_bool(v) is not None for v in non_null.unique()):
         return "Boolean", is_suggested_id
 
-    # Numeric
     if pd.api.types.is_numeric_dtype(series):
-        # Whole numbers (also 1.0, 2.0 when NaNs made pandas read floats) with few values are codes
+        # Whole numbers with few distinct values are codes (NaNs make pandas read 1, 2 as 1.0, 2.0)
         is_integer_col = pd.api.types.is_integer_dtype(series) or bool((non_null % 1 == 0).all())
         if is_integer_col and unique_vals <= 5:
             return "Categorical", is_suggested_id
         return "Numeric", is_suggested_id
 
-    # Date: a native datetime column, or strings whose first 100 values parse as dates
     if pd.api.types.is_datetime64_any_dtype(series):
         return "Date", is_suggested_id
     try:
@@ -64,7 +58,6 @@ def classify_column(series: pd.Series, column_name: str):
     except Exception:
         pass
 
-    # Text: Long strings or mostly distinct values are free Text; otherwise Categorical
     if avg_length > 50 or unique_ratio > 0.5:
         return "Text", is_suggested_id
     return "Categorical", is_suggested_id

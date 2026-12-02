@@ -106,14 +106,38 @@
 
     {% if data.correlations %}
         <div class="correlation-box">
-            <h3>Strong Correlation Insights (|r| ≥ {{ data.correlation_threshold }})</h3>
-            <p class="correlation-subtitle">Significant linear relationships were detected between the following variables:</p>
+            <h3>Strong Correlation Insights <span class="keep-case">(|r| or |ρ| ≥ {{ data.correlation_threshold }})</span></h3>
+            <p class="correlation-subtitle">
+                Strong relationships between these variables. <strong>r</strong> (Pearson) measures how linear they are;
+                <strong>ρ</strong> (Spearman) whether they always move together, even along a curve.
+                A high ρ with a lower r points to a curved relationship or to outliers.
+            </p>
             {{ ui.correlation_table(data.correlations) }}
         </div>
     {% endif %}
 
+    {% if data.associations %}
+        <div class="correlation-box correlation-box-offset">
+            <h3>Categorical Associations <span class="keep-case">(V or η ≥ {{ data.association_threshold }})</span></h3>
+            <p class="correlation-subtitle">
+                Relationships involving categorical columns, from 0 (unrelated) to 1 (one fully determines the other).
+                <strong>V</strong> (Cramér's V) compares two categorical columns;
+                <strong>η</strong> (correlation ratio) shows how much a category explains a number, e.g. department → salary.
+            </p>
+            {{ ui.association_table(data.associations) }}
+        </div>
+    {% endif %}
+
     <div class="correlation-box correlation-box-offset">
-        <h3>Correlation Matrix for numerical and boolean columns</h3>
+        <div class="section-header-inline">
+            <h3>Correlation Matrix for numerical and boolean columns</h3>
+            {% if data.spearman_matrix is defined %}
+                <div class="segmented" role="group" aria-label="Correlation method">
+                    <button type="button" class="is-active" data-action="show-matrix" data-method="pearson">Pearson</button>
+                    <button type="button" data-action="show-matrix" data-method="spearman">Spearman</button>
+                </div>
+            {% endif %}
+        </div>
         <div id="globalCorr" class="global-corr-plot"></div>
     </div>
 
@@ -170,6 +194,7 @@
     "report_id": data.report_id,
     "correlations": data.correlations,
     "correlation_matrix": data.correlation_matrix,
+    "spearman_matrix": data.spearman_matrix if data.spearman_matrix is defined else none,
 } | tojson }}{% endblock %}
 
 {% block scripts %}{{ ui.plotly_script() }}{% endblock %}

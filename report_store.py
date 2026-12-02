@@ -4,7 +4,7 @@ import sqlite3
 import json
 from typing import Optional
 
-# Stored next to this file; set SEA_DATA_DIR to use another folder (the tests use a temp one)
+# SEA_DATA_DIR overrides the location (the tests use a temporary folder)
 DATA_DIR = os.environ.get("SEA_DATA_DIR", os.path.dirname(os.path.abspath(__file__)))
 DB_NAME = os.path.join(DATA_DIR, "reports.db")
 DATA_STORE_DIR = os.path.join(DATA_DIR, "data_store")
@@ -28,15 +28,11 @@ def init_db():
         """)
 
 
-# Initialize the database upon module import
 init_db()
 
 
 def cleanup_data_store(safe_hours: int = 1):
-    """
-    Scans the data_store directory and removes any .parquet files 
-    that are older than safe_hours based on physical file modification time.
-    """
+    """Removes .parquet files older than safe_hours, including ones no report points to."""
     if not os.path.exists(DATA_STORE_DIR):
         return
 
@@ -55,21 +51,16 @@ def cleanup_data_store(safe_hours: int = 1):
 
 
 def save_report(report: dict, max_records: int = 1000, safe_hours: int = 1) -> str:
-    """
-    Saves the report to the database and performs a hybrid cleanup 
-    for both SQLite database records and physical parquet files in data_store.
-    """
+    """Saves the report, then deletes expired reports and their data files."""
     report_id = report["report_id"]
     report_json = json.dumps(report)
     
     with sqlite3.connect(DB_NAME) as conn:
-        # Insert or replace the new report record
         conn.execute(
             "INSERT OR REPLACE INTO reports (report_id, data) VALUES (?, ?)",
             (report_id, report_json)
         )
         
-        # Find IDs of reports older than safe_hours OR exceeding max_records
         cursor = conn.execute(
             f"""
             SELECT report_id FROM reports 
@@ -83,12 +74,10 @@ def save_report(report: dict, max_records: int = 1000, safe_hours: int = 1) -> s
         )
         to_delete = [row[0] for row in cursor.fetchall()]
         
-        # Delete matching records from the database
         if to_delete:
             placeholders = ",".join("?" for _ in to_delete)
             conn.execute(f"DELETE FROM reports WHERE report_id IN ({placeholders})", to_delete)
             
-            # Delete corresponding .parquet files from disk
             for rid in to_delete:
                 parquet_path = os.path.join(DATA_STORE_DIR, f"{rid}.parquet")
                 if os.path.exists(parquet_path):
@@ -97,7 +86,6 @@ def save_report(report: dict, max_records: int = 1000, safe_hours: int = 1) -> s
                     except OSError:
                         pass
 
-    # Run physical file cleanup for any orphaned files in data_store
     cleanup_data_store(safe_hours=safe_hours)
         
     return report_id

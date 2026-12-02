@@ -85,12 +85,12 @@
 
     {% if column.correlations %}
         <section class="correlation-box card-section-spaced">
-            <h3>Related Correlations (|r| &ge; {{ column.summary.correlation_threshold }})</h3>
+            <h3>Related Correlations <span class="keep-case">(|r| or |&rho;| &ge; {{ column.summary.correlation_threshold }})</span></h3>
             {{ ui.correlation_table(column.correlations) }}
         </section>
     {% endif %}
 
-    {# Charts sit inside a padded box, never on it: Plotly sizes itself to the chart's own element #}
+    {# Charts go inside a padded box, never on it: Plotly sizes itself to its own element #}
     {% if column.plot and column.plot.type != "none" %}
         <section class="chart-card card-section-spaced">
             <div id="colChart" class="viz-chart"></div>
@@ -100,7 +100,6 @@
     {% if stats.type == "Numeric" %}
         <section class="chart-card card-section-spaced">
             <div id="boxplotChart" class="viz-chart-boxplot"></div>
-            {# Only when not every outlier is drawn (see pick_outliers_to_draw in analysis_utils.py) #}
             {% set box = stats.boxplot %}
             {% if box.outliers_total is defined and box.outliers_total > box.outliers | length %}
                 <p class="chart-caption">
