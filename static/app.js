@@ -7,7 +7,8 @@ const actions = {
     'toggle-theme': () => toggleTheme(),
     'toggle-type-menu': button => toggleTypeMenu(button),
     'set-type': option => changeColumnType(option.closest('[data-column-card]').dataset.columnName, option.dataset.type),
-    'open-scatter': row => openScatterModal(pageData.correlations[Number(row.dataset.corrIndex)]),
+    'open-scatter': row => openPairModal(pageData.correlations[Number(row.dataset.corrIndex)]),
+    'open-association': row => openPairModal(pageData.associations[Number(row.dataset.assocIndex)]),
     'close-modal': () => closeScatterModal(),
     'show-matrix': button => showMatrix(button),
 };
@@ -137,15 +138,16 @@ function renderColumnPlot(plot, elementId, columnName) {
     Plotly.newPlot(elementId, [trace], { ...layout, autosize: true, ...CHART_COLORS });
 }
 
-// Fetched only when the modal opens: every point, or a density map for large data
-async function openScatterModal(pair) {
+// Fetched only when the modal opens, from all rows; the chart depends on the two columns' types
+async function openPairModal(pair) {
+    const { col1, col2 } = pair;
     const caption = document.getElementById('modalCaption');
-    document.getElementById('modalTitle').textContent = `${pair.col1} vs ${pair.col2}`;
+    document.getElementById('modalTitle').textContent = `${col1} vs ${col2}`;
     caption.textContent = 'Loading…';
     Plotly.purge('scatterPlotDiv');
     document.getElementById('scatterModal').classList.add('active');
 
-    const query = new URLSearchParams({ x: pair.col1, y: pair.col2 });
+    const query = new URLSearchParams({ x: col1, y: col2 });
     const response = await fetch(`/reports/${encodeURIComponent(pageData.report_id)}/pair?${query}`);
     const plot = await response.json();
     if (!response.ok) {
@@ -157,8 +159,8 @@ async function openScatterModal(pair) {
     const count = n => n.toLocaleString();
     const layout = {
         margin: { t: 20, l: 60, r: 20, b: 50 },
-        xaxis: { title: pair.col1, gridcolor: '#f1f5f9' },
-        yaxis: { title: pair.col2, gridcolor: '#f1f5f9' },
+        xaxis: { title: col1, gridcolor: '#f1f5f9' },
+        yaxis: { title: col2, gridcolor: '#f1f5f9' },
         showlegend: false,
         ...CHART_COLORS,
     };
@@ -169,7 +171,7 @@ async function openScatterModal(pair) {
         traces = [{ x: plot.x, y: plot.y, mode: 'markers', type: 'scattergl',
                     marker: { size: small ? 5 : 8, color: '#4f46e5', opacity: small ? 0.35 : 0.6 } }];
         caption.textContent = `All ${count(plot.total)} points.`;
-    } else {
+    } else if (plot.kind === 'density') {
         traces = [
             { x: plot.x, y: plot.y, z: plot.z, type: 'heatmap', colorscale: 'Blues', reversescale: true, hoverongaps: false,   // darker = more points
               colorbar: { title: 'Points' }, hovertemplate: '%{z} points<extra></extra>' },
@@ -180,6 +182,26 @@ async function openScatterModal(pair) {
             ? `${count(plot.sparse_x.length)} of the ${count(plot.sparse_total)} isolated points are drawn in red.`
             : `The ${count(plot.sparse_total)} isolated points are drawn in red.`;
         caption.textContent = `Density of all ${count(plot.total)} points (darker = more points). ${shown}`;
+    } else if (plot.kind === 'crosstab') {
+        traces = [{ x: plot.x, y: plot.y, z: plot.z, customdata: plot.counts, type: 'heatmap',
+                    colorscale: 'Blues', reversescale: true, zmin: 0, zmax: 100, colorbar: { title: '% of row' },
+                    hovertemplate: `${col1}: %{y}<br>${col2}: %{x}<br>%{z}% of the row (%{customdata} rows)<extra></extra>` }];
+        layout.xaxis = { title: col2, type: 'category' };
+        layout.yaxis = { title: col1, type: 'category', autorange: 'reversed' };   // most frequent row on top
+        caption.textContent = `Each row shows how one ${col1} category splits across ${col2} (row percentages, all ${count(plot.total)} rows).`;
+    } else {
+        traces = plot.boxes.map(box => ({
+            // Precomputed boxes need an explicit x position; `name` alone stacks them all at 0
+            type: 'box', name: box.category, x: [box.category], q1: [box.q1], median: [box.median], q3: [box.q3],
+            lowerfence: [box.lowerfence], upperfence: [box.upperfence],
+            y: box.outliers.length ? [box.outliers] : undefined,
+            boxpoints: 'all', jitter: 0, pointpos: 0,
+            marker: { color: '#1d4ed8', symbol: 'circle-open', size: 4 }, line: { color: '#1d4ed8' },
+        }));
+        layout.xaxis = { title: col1, type: 'category' };
+        const capped = plot.boxes.some(box => box.outliers.length < box.outliers_total);
+        caption.textContent = `${col2} for each ${col1} category, ordered by median (all ${count(plot.total)} rows).`
+            + (capped ? ' Categories with many outliers show a sample of them; the most extreme are always included.' : '');
     }
 
     Plotly.newPlot('scatterPlotDiv', traces, layout, { responsive: true });

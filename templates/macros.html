@@ -33,11 +33,11 @@
 
 {% macro association_table(associations) -%}
 <div class="table-container">
-    <table class="correlation-table association-table">
+    <table class="correlation-table">
         <tbody>
             {% for item in associations %}
                 {% set is_eta = item.measure == "eta" %}
-                <tr>
+                <tr data-action="open-association" data-assoc-index="{{ loop.index0 }}">
                     <td class="corr-cols-cell">
                         <span class="corr-chip">{{ item.col1 }}</span>
                         <span class="corr-icon">{{ "&rarr;" | safe if is_eta else "&harr;" | safe }}</span>

@@ -8,15 +8,13 @@ from fastapi.templating import Jinja2Templates
 from fastapi.responses import StreamingResponse, RedirectResponse
 
 from analyzer.analysis import (
-    CORRELATED_TYPES,
     analyze_column,
     build_column_detail,
     build_report,
     conversion_error,
-    numeric_values,
+    pair_plot_payload,
     summarize_report,
 )
-from analyzer.analysis_utils import build_pair_plot
 from analyzer.pdf_generator import create_pdf_report
 from report_store import dataset_path, get_report, save_report
 
@@ -97,16 +95,18 @@ def results_view(request: Request, report_id: str):
 
 @app.get("/reports/{report_id}/pair")
 def pair_plot(report_id: str, x: str, y: str):
-    """Data for the plot of two correlated columns, built from all rows when the user opens it."""
+    """Chart data for two columns (scatter, density, contingency table or boxes), from all rows."""
     report = require_report(report_id)
     df = load_dataset(report_id)
-
     columns = report["columns"]
     for name in (x, y):
-        if name not in df.columns or columns.get(name, {}).get("type") not in CORRELATED_TYPES:
-            raise HTTPException(status_code=404, detail=f"No numeric or boolean column named '{name}'.")
+        if name not in df.columns or name not in columns:
+            raise HTTPException(status_code=404, detail=f"No column named '{name}'.")
 
-    return build_pair_plot(numeric_values(df[x], columns[x]["type"]), numeric_values(df[y], columns[y]["type"]))
+    plot = pair_plot_payload(columns, df, x, y)
+    if plot is None:
+        raise HTTPException(status_code=404, detail=f"No chart for '{x}' and '{y}'.")
+    return plot
 
 
 @app.post("/update_column_type/{report_id}")

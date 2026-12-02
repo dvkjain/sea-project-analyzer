@@ -188,8 +188,6 @@ input[type="file"]::file-selector-button:hover { opacity: 0.8; }
 
 .corr-badge { background: var(--badge-num-bg); color: var(--badge-num-text); padding: 4px 12px; border-radius: 12px; font-weight: 700; font-size: 0.88rem; display: inline-block; }
 .corr-badge-association { background: var(--badge-date-bg); color: var(--badge-date-text); }
-.association-table tr { cursor: default; }
-.association-table tr:hover { transform: none; box-shadow: none; }
 /* Uppercase headings would turn ρ into Ρ, which reads as a P */
 .keep-case { text-transform: none; }
 .corr-badge-spearman { background: var(--badge-cat-bg); color: var(--badge-cat-text); margin-left: 6px; }

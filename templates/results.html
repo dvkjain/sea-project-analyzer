@@ -195,6 +195,7 @@
     "correlations": data.correlations,
     "correlation_matrix": data.correlation_matrix,
     "spearman_matrix": data.spearman_matrix if data.spearman_matrix is defined else none,
+    "associations": data.associations if data.associations is defined else [],
 } | tojson }}{% endblock %}
 
 {% block scripts %}{{ ui.plotly_script() }}{% endblock %}

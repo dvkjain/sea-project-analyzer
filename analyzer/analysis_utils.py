@@ -95,22 +95,24 @@ def build_plot_payload(series: pd.Series, inferred_type: str) -> Dict[str, Any]:
 
 
 MAX_OUTLIER_POINTS = 2000
-EXTREME_OUTLIERS_EACH_SIDE = 100
+# Per box when a chart has one box per category (up to 50 boxes)
+MAX_OUTLIER_POINTS_PER_GROUP = 200
 
 
-def pick_outliers_to_draw(outliers: pd.Series) -> pd.Series:
-    """At most MAX_OUTLIER_POINTS outliers, always keeping the most extreme ones on each side."""
-    if len(outliers) <= MAX_OUTLIER_POINTS:
+def pick_outliers_to_draw(outliers: pd.Series, max_points: int = MAX_OUTLIER_POINTS) -> pd.Series:
+    """At most max_points outliers, always keeping the most extreme ones on each side."""
+    if len(outliers) <= max_points:
         return outliers
 
+    each_side = max_points // 20
     ordered = outliers.sort_values()
-    extremes = pd.concat([ordered.head(EXTREME_OUTLIERS_EACH_SIDE), ordered.tail(EXTREME_OUTLIERS_EACH_SIDE)])
-    middle = ordered.iloc[EXTREME_OUTLIERS_EACH_SIDE:-EXTREME_OUTLIERS_EACH_SIDE]
-    sampled = middle.sample(n=MAX_OUTLIER_POINTS - len(extremes), random_state=42)
+    extremes = pd.concat([ordered.head(each_side), ordered.tail(each_side)])
+    middle = ordered.iloc[each_side:-each_side]
+    sampled = middle.sample(n=max_points - len(extremes), random_state=42)
     return pd.concat([extremes, sampled])
 
 
-def build_boxplot_payload(series: pd.Series) -> Dict[str, Any]:
+def build_boxplot_payload(series: pd.Series, max_outliers: int = MAX_OUTLIER_POINTS) -> Dict[str, Any]:
     """Boxplot payload computed from all values; the browser only draws it."""
     try:
         clean = to_numeric_series(series).dropna()
@@ -131,7 +133,7 @@ def build_boxplot_payload(series: pd.Series) -> Dict[str, Any]:
 
         outliers = clean[(clean < lower_bound) | (clean > upper_bound)]
 
-        outliers_to_send = pick_outliers_to_draw(outliers)
+        outliers_to_send = pick_outliers_to_draw(outliers, max_outliers)
 
         return {
             "type": "boxplot_precomputed",
@@ -200,3 +202,32 @@ def correlation_ratio(categories: pd.Series, values: pd.Series):
         return None
     group_means = pair.groupby("category")["value"].transform("mean")
     return float(np.sqrt(group_means.var(ddof=0) / total))
+
+
+def build_crosstab_plot(a: pd.Series, b: pd.Series) -> Dict[str, Any]:
+    """How each category of a splits across the categories of b (row %), from all rows."""
+    table = pd.crosstab(a, b)
+    rows = table.sum(axis=1).sort_values(ascending=False).index
+    cols = table.sum(axis=0).sort_values(ascending=False).index
+    table = table.loc[rows, cols]
+    percent = table.div(table.sum(axis=1), axis=0) * 100
+    return {
+        "kind": "crosstab",
+        "total": int(table.values.sum()),
+        "x": [str(c) for c in table.columns],
+        "y": [str(r) for r in table.index],
+        "z": percent.round(1).values.tolist(),
+        "counts": table.values.tolist(),
+    }
+
+
+def build_group_boxes(categories: pd.Series, values: pd.Series) -> Dict[str, Any]:
+    """One boxplot per category, from all rows, ordered by median."""
+    pair = pd.DataFrame({"category": categories.values, "value": values.values}).dropna()
+    boxes = []
+    for name, group in pair.groupby("category"):
+        box = build_boxplot_payload(group["value"], MAX_OUTLIER_POINTS_PER_GROUP)
+        if box["type"] != "none":
+            boxes.append({"category": str(name), "count": len(group), **box})
+    boxes.sort(key=lambda box: box["median"])
+    return {"kind": "boxes", "total": len(pair), "boxes": boxes}

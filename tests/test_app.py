@@ -297,3 +297,38 @@ def test_associations_on_the_page_and_in_the_pdf():
     html = client.get(f"/reports/{report_id}").text
     assert "Categorical Associations" in html and "η 0.9" in html
     assert client.get(f"/export/pdf/{report_id}").status_code == 200
+
+
+def test_categorical_pair_plot_is_a_contingency_table():
+    plot = pair_plot(upload(associations_csv(), "assoc.csv"), "city", "country").json()
+    assert plot["kind"] == "crosstab" and plot["total"] == 600
+    assert sum(map(sum, plot["counts"])) == 600
+    for row in plot["z"]:
+        assert sorted(row) == [0.0, 100.0]        # every city is 100% in a single country
+
+
+def test_categorical_boolean_pair_plot_uses_true_false_labels():
+    plot = pair_plot(upload(associations_csv(), "assoc.csv"), "department", "remote").json()
+    assert plot["kind"] == "crosstab"
+    assert set(plot["x"]) == {"True", "False"}
+
+
+def test_category_to_number_pair_plot_has_one_box_per_category():
+    plot = pair_plot(upload(associations_csv(), "assoc.csv"), "department", "salary").json()
+    assert plot["kind"] == "boxes" and plot["total"] == 600
+    assert [b["category"] for b in plot["boxes"]] == ["Support", "Sales", "Eng"]    # by median
+    assert sum(b["count"] for b in plot["boxes"]) == 600
+    for box in plot["boxes"]:
+        assert box["lowerfence"] <= box["q1"] <= box["median"] <= box["q3"] <= box["upperfence"]
+
+
+def test_pairs_without_a_chart_are_404():
+    report_id = upload(associations_csv(), "assoc.csv")
+    assert pair_plot(report_id, "notes", "department").status_code == 404     # text
+    assert pair_plot(report_id, "store", "store_region").status_code == 404   # 60 categories
+    assert pair_plot(report_id, "salary", "department").status_code == 404    # number -> category
+
+
+def test_association_rows_open_the_chart():
+    html = client.get(f"/reports/{upload(associations_csv(), 'assoc.csv')}").text
+    assert 'data-action="open-association"' in html

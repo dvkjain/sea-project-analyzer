@@ -4,6 +4,9 @@ import pandas as pd
 
 from analyzer.analysis_utils import (
     build_boxplot_payload,
+    build_crosstab_plot,
+    build_group_boxes,
+    build_pair_plot,
     build_plot_payload,
     correlation_matrix,
     correlation_ratio,
@@ -122,8 +125,24 @@ MAX_ASSOCIATION_CATEGORIES = 50
 def category_values(series: pd.Series, column_type: str) -> pd.Series:
     """The column as category labels (booleans normalised, so "Yes" and "yes" are one category)."""
     if column_type == "Boolean":
-        return normalize_boolean_series(series)
+        return normalize_boolean_series(series).map({1: "True", 0: "False"})
     return series.astype(str).str.strip().where(series.notna())
+
+
+def pair_plot_payload(columns: dict, df: pd.DataFrame, x: str, y: str):
+    """The chart for two columns, chosen by their types; None if the pair has no chart."""
+    x_type, y_type = columns[x]["type"], columns[y]["type"]
+
+    if x_type in CORRELATED_TYPES and y_type in CORRELATED_TYPES:
+        return build_pair_plot(numeric_values(df[x], x_type), numeric_values(df[y], y_type))
+
+    if x_type != "Categorical" or columns[x]["unique_values"] > MAX_ASSOCIATION_CATEGORIES:
+        return None
+    if y_type == "Boolean" or (y_type == "Categorical" and columns[y]["unique_values"] <= MAX_ASSOCIATION_CATEGORIES):
+        return build_crosstab_plot(category_values(df[x], x_type), category_values(df[y], y_type))
+    if y_type == "Numeric":
+        return build_group_boxes(category_values(df[x], x_type), pd.to_numeric(df[y], errors="coerce"))
+    return None
 
 
 def update_report_associations(report: dict, df: pd.DataFrame):
