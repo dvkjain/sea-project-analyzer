@@ -113,3 +113,69 @@ def test_pdf_export():
 
 def test_unknown_report_is_404():
     assert client.get("/reports/nope").status_code == 404
+
+
+# ---------- Pair plot (opened from a strong correlation) ----------
+
+def correlated_csv(rows: int) -> bytes:
+    # Repeated values keep the columns from being flagged as IDs; y follows x closely
+    x = [(i * 37) % (rows // 4) for i in range(rows)]
+    return pd.DataFrame({"x": x, "y": [v * 2 + (i % 5) for i, v in enumerate(x)]}).to_csv(index=False).encode()
+
+
+def pair_plot(report_id, x="x", y="y"):
+    return client.get(f"/reports/{report_id}/pair", params={"x": x, "y": y})
+
+
+def test_strong_pairs_store_no_points_in_the_report():
+    report = get_report(upload(correlated_csv(200)))
+    assert [(c["col1"], c["col2"]) for c in report["correlations"]] == [("x", "y")]
+    assert "scatter_x" not in report["correlations"][0]
+
+
+def test_small_pair_plot_has_every_point():
+    plot = pair_plot(upload(correlated_csv(200))).json()
+    assert plot["kind"] == "points"
+    assert plot["total"] == len(plot["x"]) == len(plot["y"]) == 200
+
+
+def test_large_pair_plot_is_a_density_map_of_all_rows():
+    plot = pair_plot(upload(correlated_csv(20000))).json()
+    assert plot["kind"] == "density"
+    assert plot["total"] == 20000
+    assert sum(c for row in plot["z"] for c in row if c) == 20000     # every row is counted in the grid
+    assert len(plot["sparse_x"]) <= plot["sparse_total"]
+
+
+def test_pair_plot_rejects_unknown_or_non_numeric_columns():
+    report_id = upload()
+    assert pair_plot(report_id, "age", "nope").status_code == 404
+    assert pair_plot(report_id, "age", "department").status_code == 404   # categorical
+
+
+# ---------- Boxplot outliers ----------
+
+def heavy_tail_csv(rows: int, outlier_every: int) -> bytes:
+    # Values 0-99, plus a far-away value on every `outlier_every`-th row (the outliers)
+    values = [1000 + i if i % outlier_every == 0 else i % 100 for i in range(rows)]
+    return pd.DataFrame({"amount": values}).to_csv(index=False).encode()
+
+
+def test_boxplot_draws_every_outlier_when_there_are_few():
+    report_id = upload(heavy_tail_csv(1000, 10), "few.csv")
+    box = get_report(report_id)["columns"]["amount"]["boxplot"]
+    assert len(box["outliers"]) == box["outliers_total"] == 100
+    assert "Showing" not in client.get(f"/columns/{report_id}/amount").text
+
+
+def test_boxplot_keeps_the_extremes_and_says_so_when_capped():
+    report_id = upload(heavy_tail_csv(20000, 5), "many.csv")
+    stats = get_report(report_id)["columns"]["amount"]
+    box = stats["boxplot"]
+    all_outliers = [1000 + i for i in range(0, 20000, 5)]
+
+    assert box["outliers_total"] == len(all_outliers) == stats["outliers"] == 4000
+    assert len(box["outliers"]) == 2000
+    assert min(all_outliers) in box["outliers"] and max(all_outliers) in box["outliers"]
+    assert sorted(all_outliers)[-100:] == sorted(box["outliers"])[-100:]     # the 100 highest are all drawn
+    assert "Showing 2,000 of 4,000 outliers" in client.get(f"/columns/{report_id}/amount").text

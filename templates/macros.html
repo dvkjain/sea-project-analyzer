@@ -8,7 +8,7 @@
 {%- endmacro %}
 
 
-{# Clicking a row opens the scatter modal; app.js finds the pair by its index in page-data. #}
+{# Clicking a row opens the pair plot; app.js finds the pair by its index in page-data and fetches its data. #}
 {% macro correlation_table(correlations) -%}
 <div class="table-container">
     <table class="correlation-table">
@@ -39,6 +39,7 @@
             <button type="button" class="close-btn" data-action="close-modal" aria-label="Close">&times;</button>
         </div>
         <div id="scatterPlotDiv" class="scatter-plot"></div>
+        <p id="modalCaption" class="modal-caption"></p>
     </div>
 </div>
 {%- endmacro %}

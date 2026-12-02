@@ -100,6 +100,15 @@
     {% if stats.type == "Numeric" %}
         <section class="chart-card card-section-spaced">
             <div id="boxplotChart" class="viz-chart-boxplot"></div>
+            {# Only when not every outlier is drawn (see pick_outliers_to_draw in analysis_utils.py) #}
+            {% set box = stats.boxplot %}
+            {% if box.outliers_total is defined and box.outliers_total > box.outliers | length %}
+                <p class="chart-caption">
+                    Showing {{ "{:,}".format(box.outliers | length) }} of {{ "{:,}".format(box.outliers_total) }} outliers:
+                    the most extreme ones on each side are always included, the rest are a random sample.
+                    The box and whiskers are calculated from all values.
+                </p>
+            {% endif %}
         </section>
     {% endif %}
 </div>

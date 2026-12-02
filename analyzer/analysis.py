@@ -89,36 +89,30 @@ def conversion_error(series: pd.Series, column_name: str, new_type: str):
     return None
 
 
+CORRELATED_TYPES = ("Numeric", "Boolean")
+
+
+def numeric_values(series: pd.Series, column_type: str) -> pd.Series:
+    """The column as numbers, for correlations and pair plots (booleans become 1/0)."""
+    if column_type == "Boolean":
+        series = normalize_boolean_series(series)
+    return pd.to_numeric(series, errors="coerce")
+
+
 def update_report_correlations(report: dict, df: pd.DataFrame):
     """
     Recalculates the correlation matrix and identifies high correlations for numeric and boolean columns.
-    Updates the report dictionary with the new correlation data.
+    Updates the report dictionary with the new correlation data. The points of each strong pair are
+    not stored: the pair plot is built from the original data when the user opens it.
     """
-    numeric_cols = [col for col, stats in report["columns"].items() if stats["type"] == "Numeric"]
-    boolean_cols = [col for col, stats in report["columns"].items() if stats["type"] == "Boolean"]
-
-    comb_cols = numeric_cols + boolean_cols
+    columns = report["columns"]
+    comb_cols = [col for t in CORRELATED_TYPES for col, stats in columns.items() if stats["type"] == t]
     high_corr, corr_cols, corr_matrix = [], [], []
 
     if comb_cols:
-        num_df = df[comb_cols].copy()
-        for bcol in boolean_cols:
-            num_df[bcol] = normalize_boolean_series(num_df[bcol])
-
+        num_df = pd.DataFrame({col: numeric_values(df[col], columns[col]["type"]) for col in comb_cols})
         threshold = report.get("correlation_threshold", 0.7)
-        corr_cols, corr_matrix, high_corr, _ = serialize_corr_matrix(
-            num_df.apply(pd.to_numeric, errors="coerce"),
-            threshold=threshold
-        )
-
-    for item in high_corr:
-        col_x, col_y = item["col1"], item["col2"]
-        clean_pair = df[[col_x, col_y]].dropna()
-
-        sample_df = clean_pair.sample(n=300, random_state=42) if len(clean_pair) > 300 else clean_pair
-
-        item["scatter_x"] = sample_df[col_x].tolist()
-        item["scatter_y"] = sample_df[col_y].tolist()
+        corr_cols, corr_matrix, high_corr, _ = serialize_corr_matrix(num_df, threshold=threshold)
 
     report["correlations"] = high_corr
     report["correlation_matrix"] = {"columns": corr_cols, "matrix": corr_matrix}

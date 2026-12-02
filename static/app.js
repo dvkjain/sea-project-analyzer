@@ -129,14 +129,54 @@ function renderColumnPlot(plot, elementId, columnName) {
     Plotly.newPlot(elementId, [trace], { ...layout, autosize: true, ...CHART_COLORS });
 }
 
-function openScatterModal(pair) {
+// The pair's data is built on the server from all rows, only when the modal opens
+// (analysis_utils.build_pair_plot): every point, or a density map for large data.
+async function openScatterModal(pair) {
+    const caption = document.getElementById('modalCaption');
     document.getElementById('modalTitle').textContent = `${pair.col1} vs ${pair.col2}`;
+    caption.textContent = 'Loading…';
+    Plotly.purge('scatterPlotDiv');
     document.getElementById('scatterModal').classList.add('active');
-    Plotly.newPlot('scatterPlotDiv',
-        [{ x: pair.scatter_x, y: pair.scatter_y, mode: 'markers', type: 'scatter',
-           marker: { size: 8, color: '#4f46e5', opacity: 0.6, line: { width: 1, color: '#312e81' } } }],
-        { margin: { t: 20, l: 50, r: 20, b: 40 }, xaxis: { title: pair.col1, gridcolor: '#f1f5f9' }, yaxis: { title: pair.col2, gridcolor: '#f1f5f9' }, ...CHART_COLORS },
-        { responsive: true });
+
+    const query = new URLSearchParams({ x: pair.col1, y: pair.col2 });
+    const response = await fetch(`/reports/${encodeURIComponent(pageData.report_id)}/pair?${query}`);
+    const plot = await response.json();
+    if (!response.ok) {
+        closeScatterModal();
+        showErrorToast(plot.detail || 'Could not load this chart.');
+        return;
+    }
+
+    const count = n => n.toLocaleString();
+    const layout = {
+        margin: { t: 20, l: 60, r: 20, b: 50 },
+        xaxis: { title: pair.col1, gridcolor: '#f1f5f9' },
+        yaxis: { title: pair.col2, gridcolor: '#f1f5f9' },
+        showlegend: false,
+        ...CHART_COLORS,
+    };
+    let traces;
+
+    if (plot.kind === 'points') {
+        // Smaller, more transparent points as their number grows, so dense areas still read
+        const small = plot.total > 500;
+        traces = [{ x: plot.x, y: plot.y, mode: 'markers', type: 'scattergl',
+                    marker: { size: small ? 5 : 8, color: '#4f46e5', opacity: small ? 0.35 : 0.6 } }];
+        caption.textContent = `All ${count(plot.total)} points.`;
+    } else {
+        traces = [
+            { x: plot.x, y: plot.y, z: plot.z, type: 'heatmap', colorscale: 'Blues', reversescale: true, hoverongaps: false,   // darker = more points
+              colorbar: { title: 'Points' }, hovertemplate: '%{z} points<extra></extra>' },
+            { x: plot.sparse_x, y: plot.sparse_y, mode: 'markers', type: 'scattergl',
+              marker: { size: 4, color: '#dc2626', opacity: 0.7 }, hoverinfo: 'x+y' },
+        ];
+        const shown = plot.sparse_x.length < plot.sparse_total
+            ? `${count(plot.sparse_x.length)} of the ${count(plot.sparse_total)} isolated points are drawn in red.`
+            : `The ${count(plot.sparse_total)} isolated points are drawn in red.`;
+        caption.textContent = `Density of all ${count(plot.total)} points (darker = more points). ${shown}`;
+    }
+
+    Plotly.newPlot('scatterPlotDiv', traces, layout, { responsive: true });
 }
 
 function closeScatterModal() {
